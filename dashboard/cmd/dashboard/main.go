@@ -70,15 +70,16 @@ func main() {
 		defer clearer.Stop()
 
 		demux := &pipeline.Demux{
-			Bus:    bus,
-			State:  vs,
-			Orion:  od,
-			Clear:  clearer,
-			Hyper:  hd,
-			LogAll: *logAll,
+			Bus:       bus,
+			State:     vs,
+			Orion:     od,
+			Clear:     clearer,
+			Hyper:     hd,
+			ChargerSA: cm.Orion.J1939SA,
+			LogAll:    *logAll,
 		}
 		go demux.Run(ctx)
-		log.Printf("can %s @ 250 kbps: Orion+HyPer listen-only; clear-DTC is sole TX", *iface)
+		log.Printf("can %s @ 250 kbps: Orion broadcasts listen-only (J1939 SA 0x%02X); clear-DTC is sole TX", *iface, cm.Orion.J1939SA)
 	}
 
 	srv := web.New(vs, clearer)

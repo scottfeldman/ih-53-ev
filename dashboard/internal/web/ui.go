@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	. "github.com/maragudk/gomponents"
@@ -358,6 +359,48 @@ func fmtSpeed(s state.Snapshot) Node {
 		return Text("SPD: NO DATA")
 	}
 	return Text(fmt.Sprintf("%.1f mph", s.Hyper.SpeedMPH))
+}
+
+func CANDump(frames []state.CANFrame, total uint64, hz float64) Node {
+	ids := map[uint32]struct{}{}
+	for _, f := range frames {
+		ids[f.ID] = struct{}{}
+	}
+	status := fmt.Sprintf("%.0f /s · %d IDs · %d frames", hz, len(ids), total)
+	if len(frames) == 0 {
+		return Div(Class("gauges"),
+			Div(Class("card wide"),
+				Div(Class("label"), Text("CAN bus")),
+				Div(Class("sub biggish"), Text("Waiting for frames…")),
+			),
+		)
+	}
+	lines := make([]Node, 0, len(frames))
+	for _, f := range frames {
+		lines = append(lines, Div(Class("can-line"), Text(formatCANLine(f))))
+	}
+	return Div(Class("gauges"),
+		Div(Class("card wide can-card"),
+			Div(Class("label"), Text("CAN bus")),
+			Div(Class("sub"), Text(status)),
+			Div(Class("can-dump"), Group(lines)),
+		),
+	)
+}
+
+func formatCANLine(f state.CANFrame) string {
+	id := fmt.Sprintf("%03X", f.ID)
+	if f.Ext {
+		id = fmt.Sprintf("%08X", f.ID)
+	}
+	var hex strings.Builder
+	for i := 0; i < f.Len; i++ {
+		if i > 0 {
+			hex.WriteByte(' ')
+		}
+		fmt.Fprintf(&hex, "%02X", f.Data[i])
+	}
+	return fmt.Sprintf("%s   [%d]  %s", id, f.Len, hex.String())
 }
 
 func chargerBits(s state.Snapshot) string {

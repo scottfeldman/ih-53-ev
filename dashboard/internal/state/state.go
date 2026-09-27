@@ -19,6 +19,11 @@ type VehicleState struct {
 	charger ChargerState
 	hyper   HyperState
 	updated time.Time
+
+	canLog   [canLogCap]CANFrame
+	canHead  int
+	canN     int
+	canTotal uint64
 }
 
 // Snapshot is a mutex-free copy for UI / readers.
@@ -49,6 +54,7 @@ type OrionState struct {
 	FaultCount   int
 	DTCs         []string
 	SeenAt       time.Time
+	BroadcastAt  time.Time // last matching canmap broadcast (not OBD2 poll)
 	FaultsSeenAt time.Time
 }
 
@@ -224,6 +230,7 @@ func (s *VehicleState) Demo() {
 		CellsSeenAt:  now,
 		DTCs:         nil,
 		SeenAt:       now,
+		BroadcastAt:  now,
 		FaultsSeenAt: now,
 	}
 	s.charger = ChargerState{

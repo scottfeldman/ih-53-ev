@@ -14,12 +14,13 @@ import (
 
 // Demux runs the receive loop and routes frames to decoders.
 type Demux struct {
-	Bus    canbus.Bus
-	State  *state.VehicleState
-	Orion  *orion.Decoder
-	Clear  *orion.Clearer
-	Hyper  *hyper.Decoder
-	LogAll bool
+	Bus       canbus.Bus
+	State     *state.VehicleState
+	Orion     *orion.Decoder
+	Clear     *orion.Clearer
+	Hyper     *hyper.Decoder
+	ChargerSA uint8
+	LogAll    bool
 }
 
 func (d *Demux) Run(ctx context.Context) {
@@ -40,6 +41,9 @@ func (d *Demux) Run(ctx context.Context) {
 			time.Sleep(100 * time.Millisecond)
 			continue
 		}
+		if d.State != nil {
+			d.State.RecordCAN(f.ID, f.Ext, f.Data)
+		}
 		if d.LogAll {
 			log.Printf("can %s", canbus.FormatFrame(f))
 		}
@@ -49,7 +53,7 @@ func (d *Demux) Run(ctx context.Context) {
 		if d.Orion != nil && d.Orion.Apply(d.State, f) {
 			continue
 		}
-		if charger.Apply(d.State, f) {
+		if charger.Apply(d.State, f, d.ChargerSA) {
 			continue
 		}
 		if d.Hyper != nil {

@@ -111,6 +111,16 @@ nav { display: flex; gap: 8px; }
   display: flex; align-items: center; justify-content: flex-end;
   font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums;
 }
+.can-card { min-height: 0; }
+.can-dump {
+  margin-top: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+  overflow-x: auto;
+}
+.can-line { white-space: pre; color: var(--text); }
 @media (max-width: 600px) {
   .row { grid-template-columns: 1fr; }
   .card.soc .big { font-size: 3.2rem; }

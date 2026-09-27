@@ -11,9 +11,9 @@ func TestDecodeStatusCharging(t *testing.T) {
 	data[0] = 0x00
 	// battery connected (bits 3-2 = 00), charging (bits 1-0 = 00)
 	data[1] = 0x00
-	binary.LittleEndian.PutUint16(data[2:4], 1180) // 118.0 V
+	binary.LittleEndian.PutUint16(data[2:4], 1180)  // 118.0 V
 	binary.LittleEndian.PutUint16(data[4:6], 32015) // 32015*0.1 - 3200 = 1.5 A
-	data[6] = 80 // 40 °C
+	data[6] = 80                                    // 40 °C
 
 	cs, err := DecodeStatus(data)
 	if err != nil {
@@ -44,7 +44,7 @@ func TestDecodeStatusErrors(t *testing.T) {
 	data[1] = 0x05
 	binary.LittleEndian.PutUint16(data[2:4], 0)
 	binary.LittleEndian.PutUint16(data[4:6], 32000) // 0 A
-	data[6] = 40 // 0 °C
+	data[6] = 40                                    // 0 °C
 
 	cs, err := DecodeStatus(data)
 	if err != nil {
@@ -61,6 +61,18 @@ func TestDecodeStatusErrors(t *testing.T) {
 	}
 	if cs.BatteryConn {
 		t.Error("expected no battery")
+	}
+}
+
+func TestStatusIDForJ1939SA(t *testing.T) {
+	if StatusID(0xF3) != 0x18EBF340 {
+		t.Fatalf("F3 → %08X", StatusID(0xF3))
+	}
+	if StatusID(0x24) != 0x18EB2440 {
+		t.Fatalf("24 → %08X", StatusID(0x24))
+	}
+	if ControlID(0xF3) != 0x18E540F3 {
+		t.Fatalf("ctrl F3 → %08X", ControlID(0xF3))
 	}
 }
 

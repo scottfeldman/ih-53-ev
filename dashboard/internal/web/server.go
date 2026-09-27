@@ -36,10 +36,12 @@ func New(vs *state.VehicleState, oc *orion.Clearer) *Server {
 	app.Get("/", s.handleDrive)
 	app.Get("/charge", s.handleCharge)
 	app.Get("/detail", s.handleDetail)
+	app.Get("/can", s.handleCAN)
 	app.Get("/partials/banner", s.handleBanner)
 	app.Get("/partials/gauges", s.handleGauges)
 	app.Get("/partials/charge", s.handleChargePartial)
 	app.Get("/partials/detail", s.handleDetailPartial)
+	app.Get("/partials/can", s.handleCANPartial)
 	app.Get("/events", s.handleSSE)
 	app.Post("/api/clear-faults", s.handleClearFaults)
 	app.Post("/api/desktop", s.handleDesktop)
@@ -118,6 +120,20 @@ func (s *Server) handleChargePartial(c *fiber.Ctx) error {
 }
 func (s *Server) handleDetailPartial(c *fiber.Ctx) error {
 	return render(c, DetailPanel(s.State.Snapshot()))
+}
+
+func (s *Server) handleCAN(c *fiber.Ctx) error {
+	frames, total, hz := s.State.CANDump()
+	return render(c, pageShell("CAN", "can",
+		Div(ID("gauges"), Attr("hx-get", "/partials/can"), Attr("hx-trigger", "load, every 250ms"),
+			CANDump(frames, total, hz),
+		),
+	))
+}
+
+func (s *Server) handleCANPartial(c *fiber.Ctx) error {
+	frames, total, hz := s.State.CANDump()
+	return render(c, CANDump(frames, total, hz))
 }
 
 func (s *Server) handleClearFaults(c *fiber.Ctx) error {
@@ -211,6 +227,7 @@ func pageShell(title, active string, body ...Node) Node {
 					nav("/", "Drive", "drive"),
 					nav("/charge", "Charge", "charge"),
 					nav("/detail", "Detail", "detail"),
+					nav("/can", "CAN", "can"),
 					Form(Method("post"), Action("/api/desktop"), Class("desktop-form"),
 						Input(Type("hidden"), Name("confirm"), Value("yes")),
 						Button(Type("submit"), Class("nav desktop"), Text("Desktop"),

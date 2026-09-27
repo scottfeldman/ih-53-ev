@@ -36,11 +36,11 @@ func TestBroadcastDrive(t *testing.T) {
 	d := NewDecoder(testBroadcastMap(t))
 	vs := &state.VehicleState{}
 	data := make([]byte, 8)
-	data[0] = 73
-	binary.BigEndian.PutUint16(data[1:3], 1184)
-	binary.BigEndian.PutUint16(data[3:5], uint16(int16(420)))
+	binary.BigEndian.PutUint16(data[0:2], uint16(int16(420)))
+	binary.BigEndian.PutUint16(data[2:4], 1184)
+	data[4] = 146 // 73% at 0.5%/bit
 
-	if !d.Apply(vs, canbus.Frame{ID: 0x350, Data: data}) {
+	if !d.Apply(vs, canbus.Frame{ID: 0x6B0, Data: data}) {
 		t.Fatal("apply")
 	}
 	o := vs.Snapshot().Orion
@@ -55,36 +55,27 @@ func TestBroadcastDrive(t *testing.T) {
 	}
 }
 
-func TestBroadcastLimitsAndFaults(t *testing.T) {
+func TestBroadcastLimits(t *testing.T) {
 	d := NewDecoder(testBroadcastMap(t))
 	vs := &state.VehicleState{}
 
 	lim := make([]byte, 8)
-	binary.BigEndian.PutUint16(lim[0:2], 20)
-	binary.BigEndian.PutUint16(lim[2:4], 400)
-	lim[4], lim[5], lim[6] = 28, 24, 26
-	if !d.Apply(vs, canbus.Frame{ID: 0x351, Data: lim}) {
-		t.Fatal("351")
-	}
-
-	sum := make([]byte, 8)
-	binary.BigEndian.PutUint16(sum[0:2], 39200)
-	binary.BigEndian.PutUint16(sum[2:4], 40100)
-	binary.BigEndian.PutUint16(sum[4:6], 12)
-	sum[6] = 2
-	if !d.Apply(vs, canbus.Frame{ID: 0x352, Data: sum}) {
-		t.Fatal("352")
+	binary.BigEndian.PutUint16(lim[0:2], 400)
+	binary.BigEndian.PutUint16(lim[2:4], 28)
+	lim[4] = 24
+	if !d.Apply(vs, canbus.Frame{ID: 0x6B1, Data: lim}) {
+		t.Fatal("6B1")
 	}
 
 	o := vs.Snapshot().Orion
-	if o.CCL != 20 || o.DCL != 400 {
-		t.Errorf("limits CCL=%v DCL=%v", o.CCL, o.DCL)
+	if o.DCL != 400 {
+		t.Errorf("DCL=%v", o.DCL)
 	}
-	if o.FaultCount != 2 {
-		t.Errorf("faults=%d", o.FaultCount)
+	if o.HighTempC != 28 {
+		t.Errorf("high=%v", o.HighTempC)
 	}
-	if !vs.Snapshot().AnyFault() {
-		t.Error("expected AnyFault")
+	if o.LowTempC != 24 {
+		t.Errorf("low=%v", o.LowTempC)
 	}
 }
 

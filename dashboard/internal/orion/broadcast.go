@@ -12,6 +12,8 @@ import (
 const (
 	DefaultCellBroadcastID = 0x36
 	DefaultCellCount       = 30 // 5 Tesla modules × 6 taps
+	DefaultJ1939SA         = 0xF3
+	DefaultOBD2ID          = 0x7E3
 )
 
 // Field is one value in a custom Orion broadcast frame.
@@ -46,11 +48,19 @@ type BroadcastMap struct {
 	Messages       []Message     `yaml:"messages"`
 	CellBroadcast  CellBroadcast `yaml:"cell_broadcast"`
 	StaleTimeoutMS int           `yaml:"stale_timeout_ms"`
+	J1939SA        uint8         `yaml:"j1939_sa"`
+	OBD2ID         uint32        `yaml:"obd2_id"`
 }
 
 func (m *BroadcastMap) Normalize() error {
 	if m.StaleTimeoutMS == 0 {
 		m.StaleTimeoutMS = 2000
+	}
+	if m.J1939SA == 0 {
+		m.J1939SA = DefaultJ1939SA
+	}
+	if m.OBD2ID == 0 {
+		m.OBD2ID = DefaultOBD2ID
 	}
 	if m.CellBroadcast.ID == 0 {
 		m.CellBroadcast.ID = DefaultCellBroadcastID
@@ -87,11 +97,11 @@ func (m *BroadcastMap) Normalize() error {
 
 // Decoder applies Orion custom broadcasts and cell broadcast frames.
 type Decoder struct {
-	byID     map[uint32]Message
-	cellID   uint32
-	cellN    int
-	modules  int
-	taps     int
+	byID    map[uint32]Message
+	cellID  uint32
+	cellN   int
+	modules int
+	taps    int
 }
 
 func NewDecoder(m *BroadcastMap) *Decoder {
@@ -167,6 +177,7 @@ func (d *Decoder) Apply(vs *state.VehicleState, f canbus.Frame) bool {
 			o.FaultCount = int(v)
 		}
 		o.SeenAt = now
+		o.BroadcastAt = now
 	})
 	return true
 }
@@ -191,6 +202,7 @@ func (d *Decoder) applyCellBroadcast(vs *state.VehicleState, f canbus.Frame) boo
 		if o.SeenAt.IsZero() || now.After(o.SeenAt) {
 			o.SeenAt = now
 		}
+		o.BroadcastAt = now
 	})
 	return true
 }

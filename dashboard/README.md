@@ -62,15 +62,12 @@ Program custom messages in the Orion utility (**CANBUS Settings → Edit CANBUS 
 
 | ID | Rate | Contents |
 |----|------|----------|
-| `0x350` | 100 ms | SOC % (u8), pack V (u16 ×0.1), pack A (i16 ×0.1) |
-| `0x351` | 100 ms | CCL, DCL (u16 A), high/low/avg temp (°C i8) |
-| `0x352` | 500 ms | cell min/max (u16 ×0.0001 V), pack cycles, fault count |
+| `0x6B0` | 104 ms | pack A (i16 ×0.1), pack V (u16 ×0.1), SOC (u8 ×0.5%), relay, checksum |
+| `0x6B1` | 104 ms | DCL (u16 A), high temp (i16 °C), low temp (i8 °C), checksum |
 
 **Cell broadcast** (all 30 taps): Orion utility → CANBUS Settings → **Enable Battery Cell Broadcast** on CAN1, ID **`0x36`** (matches `canmap.yaml`). Each frame is one tap: ID, instant V, IR + shunt bit, open V, checksum. The Detail page shows a **5×6** grid (modules × taps).
 
-For Pack SOC in the utility, set **Then Divide By = 2** so the bus carries whole percent (matches `scale: 1` in the YAML).
-
-The dash does **not** continuously use `0x7E3` / `0x7EB`. Those stay free for the CANdapter utility.
+Pack SOC uses the utility default (0.5% counts). The dash does **not** poll `0x7E3` / `0x7EB`; those stay free for the CANdapter utility.
 
 ## HyPer X1 TPDOs
 
@@ -78,7 +75,7 @@ Program in TAU SmartView (do not add Node ID). See `hyper:` in [`canmap.yaml`](c
 
 ## TSM2500
 
-Listen-only status `0x18EB2440`. Never transmits `0x18E54024`.
+Listen-only status `0x18EBF340` (BMS J1939 SA `0xF3`). Never transmits `0x18E540F3`.
 
 ## Commands from the dash?
 

@@ -9,11 +9,29 @@ import (
 	"github.com/sfeldma/ih-53-ev/dashboard/internal/state"
 )
 
-// StatusID is the default TSM2500 status extended ID (from charger → bus).
-const StatusID = 0x18EB2440
+const (
+	chargerSA    = 0x40
+	statusPfx    = 0x18EB0000
+	controlPfx   = 0x18E54000
+	DefaultBMSSA = 0xF3
+)
+
+// StatusID is TSM2500 status for BMS J1939 SA 0xF3 (charger 0x40 → dest 0xF3).
+// Older Orion default dest was 0x24 (0x18EB2440).
+func StatusID(bmsSA uint8) uint32 {
+	if bmsSA == 0 {
+		bmsSA = DefaultBMSSA
+	}
+	return statusPfx | uint32(bmsSA)<<8 | chargerSA
+}
 
 // ControlID is the BMS→charger setpoint frame. Dashboard must NEVER transmit this.
-const ControlID = 0x18E54024
+func ControlID(bmsSA uint8) uint32 {
+	if bmsSA == 0 {
+		bmsSA = DefaultBMSSA
+	}
+	return controlPfx | uint32(bmsSA)
+}
 
 // DecodeStatus parses a TSM2500 status frame into ChargerState fields.
 // Protocol (EVWest / Thunderstruck):
@@ -47,8 +65,8 @@ func DecodeStatus(data []byte) (state.ChargerState, error) {
 }
 
 // Apply updates VehicleState from a received frame if it is a TSM status ID.
-func Apply(vs *state.VehicleState, f canbus.Frame) bool {
-	if !f.Ext || f.ID != StatusID {
+func Apply(vs *state.VehicleState, f canbus.Frame, bmsSA uint8) bool {
+	if !f.Ext || f.ID != StatusID(bmsSA) {
 		return false
 	}
 	cs, err := DecodeStatus(f.Data)

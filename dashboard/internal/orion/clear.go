@@ -14,6 +14,10 @@ const (
 	DefaultRespID = 0x7EB
 )
 
+func isOBD2Response(id uint32) bool {
+	return id >= 0x7E8 && id <= 0x7EF
+}
+
 // Clearer sends a one-shot OBD2 Mode $04 clear-DTC when requested.
 // Telemetry is broadcast-only; this is the only dash TX on CAN1.
 // Do not use while the Orion utility is connected (shared OBD2 ECU).
@@ -23,11 +27,11 @@ type Clearer struct {
 	respID uint32
 	vs     *state.VehicleState
 
-	mu      sync.Mutex
-	pending chan []byte
+	mu       sync.Mutex
+	pending  chan []byte
 	clearReq chan struct{}
-	stop    chan struct{}
-	wg      sync.WaitGroup
+	stop     chan struct{}
+	wg       sync.WaitGroup
 }
 
 func NewClearer(bus canbus.Bus, vs *state.VehicleState) *Clearer {
@@ -44,7 +48,7 @@ func NewClearer(bus canbus.Bus, vs *state.VehicleState) *Clearer {
 
 // HandleFrame accepts OBD2 replies for an in-flight clear.
 func (c *Clearer) HandleFrame(f canbus.Frame) bool {
-	if f.Ext || f.ID != c.respID || len(f.Data) < 1 {
+	if f.Ext || !isOBD2Response(f.ID) || len(f.Data) < 1 {
 		return false
 	}
 	c.mu.Lock()
