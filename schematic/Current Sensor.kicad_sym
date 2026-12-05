@@ -2,13 +2,13 @@
 	(version 20251024)
 	(generator "kicad_symbol_editor")
 	(generator_version "10.0")
-	(symbol "Orion_Current_Sensor"
+	(symbol "DHAB_S155"
 		(exclude_from_sim no)
 		(in_bom yes)
 		(on_board yes)
 		(in_pos_files yes)
 		(duplicate_pin_numbers_are_jumpers no)
-		(property "Reference" "OrionCurrentSensor"
+		(property "Reference" "CS"
 			(at 0 0 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -18,7 +18,7 @@
 				)
 			)
 		)
-		(property "Value" ""
+		(property "Value" "DHAB S/155"
 			(at 0 0 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -39,7 +39,7 @@
 				)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "https://www.lem.com/sites/default/files/products_datasheets/dhab_s155_public_datasheet_v0.pdf"
 			(at 0 0 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -50,7 +50,7 @@
 				)
 			)
 		)
-		(property "Description" ""
+		(property "Description" "LEM DHAB S/155 dual-range open-loop Hall sensor, CH1 ±50 A, CH2 ±800 A"
 			(at 0 0 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -61,7 +61,7 @@
 				)
 			)
 		)
-		(symbol "Orion_Current_Sensor_0_1"
+		(symbol "DHAB_S155_0_1"
 			(rectangle
 				(start -8.89 -3.81)
 				(end 8.89 -17.78)
@@ -74,12 +74,44 @@
 					(color 255 255 194 1)
 				)
 			)
+			(polyline
+				(pts
+					(xy 5.08 -8.89) (xy 5.08 -15.24)
+				)
+				(stroke
+					(width 0.254)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(polyline
+				(pts
+					(xy 3.81 -13.97) (xy 5.08 -15.24) (xy 6.35 -13.97)
+				)
+				(stroke
+					(width 0.254)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(text "IP"
+				(at 6.86 -10.16 0)
+				(effects
+					(font
+						(size 1.016 1.016)
+					)
+				)
+			)
 		)
-		(symbol "Orion_Current_Sensor_1_1"
+		(symbol "DHAB_S155_1_1"
 			(pin input line
 				(at -11.43 -6.35 0)
 				(length 2.54)
-				(name "+5V"
+				(name "A +5V"
 					(effects
 						(font
 							(size 1.27 1.27)
@@ -97,7 +129,7 @@
 			(pin input line
 				(at -11.43 -8.89 0)
 				(length 2.54)
-				(name "GND"
+				(name "C GND"
 					(effects
 						(font
 							(size 1.27 1.27)
@@ -115,7 +147,7 @@
 			(pin input line
 				(at -11.43 -11.43 0)
 				(length 2.54)
-				(name "Low_Channel"
+				(name "D CH1"
 					(effects
 						(font
 							(size 1.27 1.27)
@@ -133,7 +165,7 @@
 			(pin input line
 				(at -11.43 -13.97 0)
 				(length 2.54)
-				(name "High_Channel"
+				(name "B CH2"
 					(effects
 						(font
 							(size 1.27 1.27)

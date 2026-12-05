@@ -113,6 +113,15 @@ Tesla modules **BT2–BT6** in series. Inter-module runs are unlabeled next to t
 
 SB350 left housing mates to right housing: pack + bus ↔ TB1, inverter B+ ↔ TB2−.
 
+**CS1** (LEM **DHAB S/155**) sits on HV-01, between BT2 − and TB2. The 2/0 passes through the aperture; the sensor does not break the conductor. That is the only cable that carries traction, charge, and DC-DC current. Housing arrow points **toward BT2 −** so discharge reads positive on the Orion (charge reads negative). If it comes out backwards, invert the sensor direction in the Orion profile. CH1 is ±50 A (40 mV/A), CH2 is ±800 A (2.5 mV/A), offset 2.5 V at 0 A. Mate is TE **1-1456426-5** with contacts **1670146-1** and seals **967067-1**. Orion’s wiring manual tested these four wires at 18 in and prefers them short because the outputs are single-ended analog. A longer run is fine. Use one **22 AWG 4-conductor shielded** cable, shield landed at the Orion end only, and keep it off the 2/0 and the inverter cables. Do not tap +5 V for anything else.
+
+| ID | Size / type | Color | End A | A termination | End B | B termination |
+| --- | --- | --- | --- | --- | --- | --- |
+| CS-5V | 22 AWG, 4-cond shielded | red | CS1 pin **A** | MCON 1.2 | Orion current sensor **+5V** | BMS current-sensor connector |
+| CS-CH2 | same cable | white | CS1 pin **B** (CH2, ±800 A) | MCON 1.2 | Orion **High_Channel** | same |
+| CS-GND | same cable | black | CS1 pin **C** | MCON 1.2 | Orion current sensor **GND** | same |
+| CS-CH1 | same cable | yellow | CS1 pin **D** (CH1, ±50 A) | MCON 1.2 | Orion **Low_Channel** | same |
+
 ### Bus bars TB1 / TB2 / TB3
 
 Schematic symbols `Terminal_Block+` (TB1, TB3) and `Terminal_Block−` (TB2). TB2/TB3: **two 5/16″-18** (2/0) and **two 1/4-20**. TB1 replaces one 5/16″ with an **M10** clearance for SW1 (HVBD6AXR) output stud ([datasheet](https://downloads.rinconpower.com/hvbd-series-datasheet.pdf): 2× M10, 31.8 mm c-c, 19.1 mm thread). The other SW1 stud hangs off the bar for HV-07.

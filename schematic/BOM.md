@@ -30,6 +30,7 @@ Tesla modules **BT2–BT6** in series are ~108–126 V. HV insulation on this sh
 | 1 | Pack fuse 500 A, bolted semiconductor | Mersen **A25X500-4** (500 A, 250 V) | F4, pack + | DigiKey / Mersen |
 | 1 | Fuse block / pads for A25X (1.5″ dia, bolt-in) | match A25X500-4 | F4 mounting | with fuse |
 | 1 | Manual HV battery disconnect, 600 A, red handle, no aux | Rincon **HVBD6AXR** | SW1 kill switch | Rincon / EV distributors |
+| 1 | Dual-range Hall current sensor, CH1 ±50 A / CH2 ±800 A, +5 V | LEM **DHAB S/155** | CS1, on HV-01 at pack − | LEM / Orion |
 | 1 | HV contactor, 12 V coil, M8 power terminals | Gigavac / Sensata **GV200QA-1** | G1 pack + | Gigavac / EV distributors |
 | 1 | Precharge / discharge relay, 12 V coil, SPST-NO, #250 QC | TE Potter & Brumfield **T9AP1D52-12** | K2 | DigiKey / Mouser |
 | 1 | Charger AC relay, 12 V coil, DPDT, #250 QC | TE Potter & Brumfield **T92P11D22-12** | Power_Relay1 | DigiKey / Mouser |
@@ -80,6 +81,7 @@ Included pigtails: TSM2500 DJ7031 + SB50, DCIS dj70310 + DJ7021, Orion CWHMIO, H
 | 4 | SB350 contacts for **2/0** | Anderson 2/0 contacts (e.g. 905-series) | HV-09…HV-12 |
 | 1 | Anderson **SB50** housing + 2× contacts for **6–10 AWG / 6 mm²** | mate to TSM2500 DC pigtail | CH-DC+V / CH-DC−V |
 | 1 | Weather Pack **4-way** kit (both housings, TPA, cable seals) | Aptiv 4-way line **12015797** (tower) + **12010974** (shroud), or 4-way square **12015798** + **12015024**; terminals **18 AWG** (socket 12089188 / pin 12089040 class) | DelphiWeather4Pack1 |
+| 1 | MCON 1.2 mm 4-way sealed housing + 4 contacts + 4 seals | TE **1-1456426-5**, contacts **1670146-1**, seals **967067-1** | CS1 (DHAB S/155) signal |
 | 1 | Deutsch **DTM 3** kit | **DTM06-3S** + **DTM04-3P**, wedges WM-3S / WM-3P, pins 1060-16-0122, sockets 1062-16-0122 | inverter CAN bulkhead |
 | 1 | DJ7031-4.8 vehicle half + 3× 4.8 mm contacts for **14 AWG** | mate to TSM2500 AC | AC-CHG-L/N/PE |
 | 1 | dj70310-6.3-11 vehicle half + contacts: 2× **10 AWG HV** (or 14–16 AWG tails if 6.3 mm will not take 10 AWG), 1× **18 AWG HV** | mate to DCIS input/key | DC-IN+ (red), DC-IN− (black), DC-KEY (green) |
@@ -107,6 +109,7 @@ Colors follow [`wires.md`](wires.md). **HV is 600–1000 V silicone / EV**, not 
 | 5 ft | 18 AWG **300 VAC** (or 18 AWG AC as labeled) | brown | AC-L1-F7, AC-L1-RAC |
 | 5 ft | 18 AWG 300 VAC | blue | AC-L2-TAP |
 | 25 ft | 18 AWG TXL | red | 12-IGN1, 12-IGN2, 12-KEY, 12-PI, 12-PISW, leftover 12 V |
+| 15 ft | 22 AWG **4-conductor shielded** | red, black, white, yellow | CS-5V, CS-GND, CS-CH2, CS-CH1 (one cable; shield at Orion only) |
 | 20 ft | 18 AWG TXL | black | 12-K3GND, 12-K4C, CHG-12−, 12-PIGND |
 | 15 ft | 18–20 AWG STP | Orion CAN1 colors | CAN-PI-H / CAN-PI-L dash tap |
 | 1 pack | 2/0 adhesive heatshrink | **red** | + ends of orange 2/0 |
@@ -203,3 +206,4 @@ Do **not** land a cable on the center M10 — that bolt only clamps the bar to t
 - SW5 **Instruments** is a dash SPST on Always_Hot **Dash/Pi**. Ready/Precharge is not gated. Pi 5 + Touch Display 2 10″ + PiCAN 3 run from the PiCAN **3 A SMPS**.
 - Circuit_Breaker3 is the second pole of the **32 A** charger DC breaker; Circuit_Breaker4 is the second pole of the **10 A** DCIS breaker.
 - TB1/TB3 (`Terminal_Block+`) and TB2 (`Terminal_Block−`): small studs are **1/4-20**. 2/0 still lands on **5/16″**.
+- CS1 is a LEM **DHAB S/155** on HV-01 (pack −). 2/0 passes through the aperture. Signal pins A/B/C/D are +5 V, CH2, GND, CH1.
