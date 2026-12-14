@@ -20,6 +20,9 @@ Tesla modules **BT2–BT6** in series are ~108–126 V. HV insulation on this sh
 | 1 | Thunderstruck TSM2500 | includes DJ7031-4.8 + SB50 pigtails | charger | on hand |
 | 1 | Fast and Quiet DCIS 600 W | includes dj70310-6.3-11 + DJ7021-8-21 | pack → 12 V | on hand |
 | 1 | Ewert CANdapter | DE-9 CAN, USB-B | CAN config | on hand |
+| 1 | Rigol **DL3021** DC load, 150 V / 40 A / 200 W | bench only | SB350 right housing in place of the HyPer. About 8 A at 24 V before the 200 W limit. K2 contact in the + lead at one module; a spare G9EJ for 12 or 18 cells | on hand |
+| 1 | Spare Omron **G9EJ-1-E-UVD DC12** | bench only | Load + lead at 48 V or 72 V. Coil on terminals 3 and 4 (READY and pin 7). Contact 1 (+) from SB350 +, contact 2 (−) to the load. Leave the installed K4 on the DCIS key | on hand if present |
+| 1 | MEAN WELL **RSP-1000-24**, 24 V / 40 A / 960 W | bench only | DJ7031 vehicle half in place of the TSM2500. One module; 24.0 V is 4.00 V/cell | on hand |
 
 ---
 
@@ -34,7 +37,7 @@ Tesla modules **BT2–BT6** in series are ~108–126 V. HV insulation on this sh
 | 1 | HV contactor, 12 V coil, M8 power terminals | Gigavac / Sensata **GV200QA-1** | G1 pack + | Gigavac / EV distributors |
 | 1 | Precharge / discharge relay, 12 V coil, SPST-NO, #250 QC | TE Potter & Brumfield **T9AP1D52-12** | K2 | DigiKey / Mouser |
 | 1 | Charger AC relay, 12 V coil, DPDT, #250 QC | TE Potter & Brumfield **T92P11D22-12** | Power_Relay1 | DigiKey / Mouser |
-| 1 | Pack-voltage key relay, 12 V coil, 400 V DC / 15 A, polarized contacts 3+ / 4− | Omron **G9EJ-1-E-UVD DC12** | K4 DCIS key | DigiKey / Mouser (not Amazon cube relays) |
+| 1 | Pack-voltage key relay, 12 V coil, 400 V DC / 15 A, polarized contacts 1+ / 2−, coil on 3 and 4 | Omron **G9EJ-1-E-UVD DC12** | K4 DCIS key | DigiKey / Mouser (not Amazon cube relays) |
 | 1 | 12 V continuous-duty solenoid, 200 A, insulated coil | Cole Hersee / Littelfuse **24213** (aka 24213-BX) | K3 switched 12 V | Waytek / NAPA |
 | 1 | 2-pole **1000 V DC** breaker, **32 A** | schematic `2Pole_1000V_DC_32Amp1` + `Circuit_Breaker3` (both poles of one breaker) | TSM2500 DC +/− | PV/EV DC MCB (e.g. Noark Ex9BP 4P 1000 V class — confirm pole count vs 1000 V) |
 | 1 | 2-pole **1000 V DC** breaker, **10 A** | schematic `2Pole_1000V_DC_10Amp1` + `Circuit_Breaker4` | DCIS pack +/− | same family |
@@ -139,7 +142,7 @@ HyPer K1 already supplies CAN (K1-13 / K1-2), precharge/key (K1-24), and coil (K
 | 6 | 18 AWG ring, **#10** chassis | 18 AWG TXL / HV | chassis GND |
 | 20 | 0.250″ QC (insulated), 14 AWG | 14 AWG AC | T92 pins 13/14/23/24 |
 | 20 | 0.250″ QC (insulated), 18 AWG | 18 AWG | T92 A1/A2, T9A, G9EJ, Cole Hersee coil |
-| 10 | 18 AWG HV 0.250″ QC | 18 AWG HV | G9EJ contacts 3/4, T9A pins 3/4 |
+| 10 | 18 AWG HV 0.250″ QC | 18 AWG HV | G9EJ contacts 1/2, T9A pins 3/4 |
 | 1 pack | heat-shrink, adhesive lined, 10 AWG through 18 AWG | — | every small lug |
 | — | HV bus bars TB1/TB2/TB3 | 5/16″-18 + 1/4-20 | make — §6b |
 

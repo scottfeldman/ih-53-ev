@@ -34,6 +34,7 @@ go.work.sum
 *.bak
 .DS_Store
 schematic/IH53EV-backups/
+schematic/.history/
 *.lck
 *.FCBak
 

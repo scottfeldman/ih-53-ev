@@ -83,7 +83,7 @@ Inline disconnects (Anderson, DJ70xx, Weather Pack, Deutsch, USB) are drawn as t
 | Gigavac GV200QA-1 | M8 HV terminals; coil X1/X2 | 2/0 lugs; coil from K1 harness | schematic |
 | T92P11D22-12 | 0.250″ QC | 14 AWG AC; 18 AWG coil from Orion | TE T92 |
 | T9AP1D52-12 | 0.250″ QC | 18 AWG where tied to Orion | TE T9A |
-| G9EJ-1-E-UVD DC12 | 0.250″ QC | 18 AWG HV contacts (polarized 3+/4−); 18 AWG TXL coil | Omron G9EJ |
+| G9EJ-1-E-UVD DC12 | 0.250″ QC | 18 AWG HV contacts (polarized 1+/2−); 18 AWG TXL coil on 3 and 4 | Omron G9EJ |
 | Cole Hersee 24213 | stud contacts; QC coil | 10 AWG GXL contacts | schematic |
 | MAXI 5006 | MAXI fuse holder lugs | 10 AWG GXL | schematic |
 | A25X500-4 | bolted fuse | 2/0 DLO lugs | schematic |
@@ -171,11 +171,11 @@ dj70310 pin order top → bottom: Input+ / Input− / Key. DJ7021 pin order top 
 | DC-IN0− | 1.5 mm² factory pigtail | gray | DCIS **Input−** | DCIS 3-pin | dj70310-6.3-1 left mid | 6.3 mm contact | DCIS gray |
 | DC-KEY0 | 0.5 mm² factory pigtail | green | DCIS **Key_Switch_Control** | DCIS 3-pin | dj70310-6.3-1 left bottom | 6.3 mm contact | DCIS green |
 | DC-IN+ | 10 AWG HV | red | dj70310-6.3-1 right top | 6.3 mm contact | Circuit_Breaker4 A | breaker HV terminal | vehicle HV+ |
-| DC-K4TAP | 18 AWG HV | red | splice on DC-IN+ | — | K4 pin 3 (+) | G9EJ #250 QC | pack + to key relay |
+| DC-K4TAP | 18 AWG HV | red | splice on DC-IN+ | — | K4 pin 1 (+) | G9EJ #250 QC | pack + to key relay |
 | DC-IN+2 | 10 AWG HV | red | Circuit_Breaker4 B | breaker HV terminal | TerminalBlock1 1/4-20 | 1/4″ stud | vehicle HV+ |
 | DC-IN− | 10 AWG HV | black | dj70310-6.3-1 right mid | 6.3 mm contact | 2Pole_1000V_DC_10Amp1 A | breaker HV terminal | vehicle HV− |
 | DC-IN−2 | 10 AWG HV | black | 2Pole_1000V_DC_10Amp1 B | breaker HV terminal | TerminalBlock2 1/4-20 | 1/4″ stud | vehicle HV− |
-| DC-KEY | 18 AWG HV | green | dj70310-6.3-1 right bottom | 6.3 mm contact | K4 pin 4 (−) | G9EJ #250 QC | carry DCIS green |
+| DC-KEY | 18 AWG HV | green | dj70310-6.3-1 right bottom | 6.3 mm contact | K4 pin 2 (−) | G9EJ #250 QC | carry DCIS green |
 | DC-OUT+ | 6.0 mm² factory pigtail | red | DCIS **Output+** | DCIS 2-pin | DJ7021-8-1 right top | 8.0 mm contact | DCIS red |
 | DC-OUT− | 6.0 mm² factory pigtail | black | DCIS **Output−** | DCIS 2-pin | DJ7021-8-1 right bottom | 8.0 mm contact | DCIS black |
 
@@ -242,12 +242,12 @@ Ignition / inertia (coil side of K3). No factory harness; **red** = switched 12 
 
 Dash **Instruments** (SW5) is Always_Hot, not this ignition chain — see §11.
 
-K4 is **Omron G9EJ-1-E-UVD DC12** (schematic value). Coil is 12 V continuous on the READY rail (TXL), 100 mA / 1.2 W. Contacts close pack + onto the DCIS key (HV, signal current). Polarized contacts: pack + on terminal **3 (+)**, key on terminal **4 (−)**. Coil has no polarity. 0.250″ QC.
+K4 is **Omron G9EJ-1-E-UVD DC12** (schematic value). Coil is 12 V continuous on the READY rail (TXL), 100 mA / 1.2 W, on terminals **3** and **4**. Coil has no polarity. Contacts close pack + onto the DCIS key (HV, signal current). Polarized contacts: pack + on terminal **1 (+)**, key on terminal **2 (−)**. 0.250″ QC. Top view on the Omron drawing: coil is the pair with the rectangle, contacts are the pair marked (+) and (−).
 
 | ID | Size / type | Color | End A | A termination | End B | B termination |
 | --- | --- | --- | --- | --- | --- | --- |
-| 12-K4C | 18 AWG TXL (unlabeled) | black | K4 pin 1 | G9EJ coil QC | chassis GND | ring to chassis |
-| 12-K4S | 18 AWG CWHMIO | **blue** (READY, pin 2) | K4 pin 2 | G9EJ coil QC | READY net (WP-R3) | see §7 |
+| 12-K4C | 18 AWG TXL (unlabeled) | black | K4 pin 3 | G9EJ coil QC | chassis GND | ring to chassis |
+| 12-K4S | 18 AWG CWHMIO | **blue** (READY, pin 2) | K4 pin 4 | G9EJ coil QC | READY net (WP-R3) | see §7 |
 
 ---
 
@@ -273,7 +273,7 @@ RAC02 has no colored pigtail. **Orion CWHMIO 18 AWG colors carry** onto the T92 
 | --- | --- | --- | --- | --- | --- |
 | WP-R1 | 18 AWG CWHMIO | **black** (Ground, pin 12; verify) | right pin 1 (top) | BB CANOP **GND** *and* Orion **Ground** pin 12 | isolator / TE 1376360-1 pin 12 |
 | WP-R2 | 18 AWG CWHMIO | **green** (Always_On, pin 1) | right pin 2 | Orion **Always_On_Power** pin 1 | TE 1376360-1 pin 1 |
-| WP-R3 | 18 AWG CWHMIO | **blue** (READY, pin 2) | right pin 3 | Orion **READY_Power** pin 2 *and* BB CANOP **12V+** *and* K4 pin 2 | TE 1376360-1 pin 2 / isolator / G9EJ coil |
+| WP-R3 | 18 AWG CWHMIO | **blue** (READY, pin 2) | right pin 3 | Orion **READY_Power** pin 2 *and* BB CANOP **12V+** *and* K4 pin 4 | TE 1376360-1 pin 2 / isolator / G9EJ coil |
 | WP-R4 | 18 AWG CWHMIO | **blue/white** (DISCHARGE_enable, pin 7) | right pin 4 (bottom) | Orion **DISCHARGE_enable** pin 7 | TE 1376360-1 pin 7 |
 
 **Left housing (fuse block / K2) — same colors through the mate**
@@ -402,6 +402,20 @@ The display pigtail wants the same 5 V header pins the HAT covers. Use a stackin
 | TSM2500 12 V aux, LED, drive-away, temp | Not on this schematic |
 
 K4 is Omron **G9EJ-1-E-UVD DC12** (see §5). SW5 is the dash Instruments switch for the RPi 5 (see §11).
+
+---
+
+## 12. Bench, one module
+
+One Tesla module (6 cells, about 24 V) instead of the TSM2500 and the HyPer. Unplug both vehicle mates. Do not leave the other four modules in series on these pins: the supply is 24 V and the load is being used at module voltage.
+
+**Discharge.** Rigol **DL3021** (150 V / 40 A / **200 W**) replaces the HyPer on the SB350. Use the **right** housing (pack side). Load **−** to right **−** (HV-10, TB2, black). Load **+** to right **+** (HV-09, TB1, red) through **K2**. Leave the left housing off, so HV-11 / HV-12 and the inverter are open. Return current is HV-01 through the DHAB. At 24 V the 200 W rating is about **8 A**; the 40 A range is past the load.
+
+K2 (T9AP1D52-12) stays on its coil. Pin 1 is READY (**blue**), pin 2 is **DISCHARGE_enable** pin 7 (**blue/white**). The coil is 83 mA. The pin sinks when discharge is allowed, so the contact closes only when READY is up and the BMS is permitting discharge. The HyPer is unplugged for this test and goes back on when the load comes off. The contact is not already the SB350 lead: pin 4 is the precharge breaker on **TB3**, and with the left housing off TB3 is open. For the test, move both contact leads. Pin 4 off Circuit_Breaker2 onto SB350 right **+**. Pin 3 off the K1-24 wire onto the DL3021 **+**. Put both leads back when the HyPer goes back on. The NO contact is rated **20 A at 28 V DC**, so 8 A at 24 V is inside the rating. Use a short lead off the SB350 into the 0.250″ QC. The 2/0 does not land on that terminal. The DL3021 input can stay on; K2 is what connects the module.
+
+**12 or 18 cells.** That is about 48 V or 72 V, past the T9A’s 28 V DC rating. Do not move this load onto the Gigavac. The GV200QA-1 power contacts are rated for it, but the **Q** coil is an external-PWM 48 V coil: about 48 V for 50–100 ms to pull in (~0.6 A), then about 11 V to hold. Steady 12 V will not close it, and steady 48 V overheats it. Pin 7 is a 175 mA DC sink, so it cannot drive that coil. The X1 driver (K1-25 / K1-26) is the economizer, and the HyPer is unplugged for this test. Use a second **G9EJ-1-E-UVD DC12** and leave the installed K4 on the DCIS key. Same ratings: 15 A at 400 V DC, coil 100 mA. Coil terminals are **3** and **4**: one to READY (**blue**), the other to pin 7 (**blue/white**). Take K2’s coil off pin 7 so the two coils are not in parallel. Contacts are polarized: SB350 right **+** to terminal **1 (+)**, DL3021 **+** to terminal **2 (−)**. The 200 W load limit is about **4 A** at 48 V and about **3 A** at 72 V. The same spare also covers the one-module test if K2’s precharge leads stay put.
+
+**Charge.** MEAN WELL **RSP-1000-24** (24 V / 40 A / 960 W) replaces the TSM2500 on the vehicle **DJ7031-4.8**. AC input, top → bottom: **L** brown, **N** blue, **PE** green-yellow. That plug is dead until the T92 closes. DC **+** to the module positive (BT2+). DC **−** to **TB2**, not to the module post, so the return stays on HV-01 and the DHAB. 24.0 V is 4.00 V per cell. The trim pot goes high enough to overcharge a Tesla cell; set the voltage before the relay closes.
 
 ### CWHMIO pins still to read off the card
 

@@ -19,3 +19,5 @@ Pi 5 + PiCAN 3 instrument panel (Go / Fiber / HTMX): see [`dashboard/README.md`]
 [https://www.raspberrypi.com/products/touch-display-2/](https://www.raspberrypi.com/products/touch-display-2/)
 [https://www.raspberrypi.com/documentation/accessories/touch-display-2.html](https://www.raspberrypi.com/documentation/accessories/touch-display-2.html)
 [https://www.raspberrypi.com/software/](https://www.raspberrypi.com/software/)
+[https://www.rigol.com/dam/global/downloads/brochures/en/user-manual/dc-load/DL3000_UserGuide_EN.pdf](https://www.rigol.com/dam/global/downloads/brochures/en/user-manual/dc-load/DL3000_UserGuide_EN.pdf)
+[https://www.meanwell.com/webapp/product/search.aspx?prod=RSP-1000](https://www.meanwell.com/webapp/product/search.aspx?prod=RSP-1000)
