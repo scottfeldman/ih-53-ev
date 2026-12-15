@@ -37,6 +37,7 @@ schematic/IH53EV-backups/
 schematic/.history/
 *.lck
 *.FCBak
+__pycache__/
 
 # Built dashboard binary
 dashboard/ih53ev-dashboard
