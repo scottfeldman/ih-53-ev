@@ -4,6 +4,10 @@
 
 Press-fits (light slip) onto the two 3/8-16 studs, wraps the fuse body, and has back-open slots for 2/0 cables. Flush **MAIN FUSE** lettering on the front is meant for Bambu AMS two-color printing (orange body, black letters).
 
+![Main fuse cover front (orange body, black letters)](preview.png)
+
+![Main fuse cover backside with fuse/studs reference](preview-back.png)
+
 ## Build
 
 Needs FreeCAD with `freecadcmd` on `PATH`.
