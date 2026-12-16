@@ -3,13 +3,16 @@
 # Blind pockets cap the stud tips (~1 in engagement past the nuts).
 # Closed bottom wraps the fuse (full width, straight sides).
 # Back-open cable slots at the ends for 2/0. Open back for stands.
+# Flush "MAIN FUSE" on the front for Bambu AMS (body orange, letters black).
 # Run inside FreeCAD / freecadcmd. Units: mm. ASCII only.
 #
 # Install orientation:
 #   X = along fuse (left/right), origin at mid-stud
 #   Y = 0 at open back (chassis side), +Y toward stud entry face
 #   Z = 0 at stud / fuse centerline, +Z up
-# Print suggestion: open-back on bed (rotate so -Y faces down).
+# Print: front face on the bed so AMS can print black letters in the first
+# layers. Load FuseCover_Body.stl + FuseCover_Letters.stl as one multi-part
+# object; assign orange / black; keep relative position.
 
 import math
 import os
@@ -18,6 +21,7 @@ import uuid
 import zipfile
 
 import FreeCAD as App
+import MeshPart
 import Part
 
 OUT_DIR = "/home/sfeldma/Work/ih-53-ev/main fuse cover"
@@ -46,12 +50,13 @@ SHELF_CLEAR = 1.00 * IN
 
 # --- cover envelope ---
 WALL = 3.0
-OUTER_L = 5.75 * IN
+OUTER_L = 6.75 * IN           # was 5.75; +1.00 in
 AIR_GAP = 0.12 * IN
 # Tight depth: stud pocket + blade + half body + gap + front wall (no deep tunnel).
 OUTER_D = STUD_PROTRUSION + FUSE_H + FUSE_OD / 2.0 + AIR_GAP + WALL + 2.0
-Z_TOP = FUSE_OD / 2.0 + AIR_GAP + WALL
-Z_BOT = -(FUSE_OD / 2.0 + AIR_GAP + WALL)
+# Height +0.50 in total, pockets stay on Z=0 (+0.25 top / -0.25 bottom).
+Z_TOP = FUSE_OD / 2.0 + AIR_GAP + WALL + 0.25 * IN
+Z_BOT = -(FUSE_OD / 2.0 + AIR_GAP + WALL + 0.25 * IN)
 
 BOSS_OD = 0.60 * IN
 STUD_CAP = 2.5                # solid wall covering stud tip (mm)
@@ -59,10 +64,18 @@ POCKET_DEPTH = STUD_PROTRUSION - 0.05 * IN
 BOSS_LEN = POCKET_DEPTH - (WALL - STUD_CAP)
 # Cable slots open from the back so the floor stays full-width.
 CABLE_SLOT_DEPTH = OUTER_D * 0.70
+CABLE_SLOT_Z = -0.25 * IN     # slots moved down 1/4 in from centerline
 CORNER_R = 5.0                # vertical outer corners
 FOLD_R = 4.0                  # top/front and front/bottom folds
 
-COLOR_COVER = (0.15, 0.15, 0.17)
+# Flush "MAIN FUSE" embedded in the front face (AMS / multi-material)
+LABEL_TEXT = "MAIN FUSE"
+LABEL_FONT = "/usr/share/fonts/liberation/LiberationSans-Bold.ttf"
+LABEL_SIZE = 14.0             # mm font height
+LABEL_DEPTH = 0.8             # mm into front face (~2-4 layers)
+
+COLOR_BODY = (1.0, 0.45, 0.08)      # print orange
+COLOR_LETTERS = (0.05, 0.05, 0.05)  # print black
 COLOR_FUSE_BODY = (0.92, 0.88, 0.78)
 COLOR_FUSE_BLADE = (0.72, 0.72, 0.74)
 COLOR_STUD = (0.75, 0.75, 0.78)
@@ -255,6 +268,108 @@ def _view_provider_xml(name, appearance_file, line_file, point_file, transparenc
     )
 
 
+def _mesh_from_shape(shape, deflection=0.15):
+    mesh = MeshPart.meshFromShape(
+        Shape=shape,
+        LinearDeflection=deflection,
+        AngularDeflection=0.5,
+    )
+    points, facets = mesh.Topology
+    return points, facets
+
+
+def _rgb_to_displaycolor(rgb):
+    """3MF basematerials displaycolor #RRGGBBAA."""
+    r = int(max(0.0, min(1.0, rgb[0])) * 255.0 + 0.5)
+    g = int(max(0.0, min(1.0, rgb[1])) * 255.0 + 0.5)
+    b = int(max(0.0, min(1.0, rgb[2])) * 255.0 + 0.5)
+    return "#{:02X}{:02X}{:02X}FF".format(r, g, b)
+
+
+def _3mf_object_xml(obj_id, name, mat_pid, mat_index, points, facets):
+    lines = [
+        '  <object id="{}" name="{}" type="model" pid="{}" pindex="{}">'.format(
+            obj_id, name, mat_pid, mat_index
+        ),
+        "   <mesh>",
+        "    <vertices>",
+    ]
+    for p in points:
+        lines.append(
+            '     <vertex x="{:.5f}" y="{:.5f}" z="{:.5f}" />'.format(p.x, p.y, p.z)
+        )
+    lines.append("    </vertices>")
+    lines.append("    <triangles>")
+    for a, b, c in facets:
+        lines.append(
+            '     <triangle v1="{}" v2="{}" v3="{}" />'.format(a, b, c)
+        )
+    lines.append("    </triangles>")
+    lines.append("   </mesh>")
+    lines.append("  </object>")
+    return "\n".join(lines)
+
+
+def export_ams_3mf(path, body_shape, letters_shape):
+    """Write a multi-object 3MF so Bambu Studio can assign two filaments.
+
+    FreeCAD's single-object 3MF merge is why both parts land on filament 1.
+    This file has two model objects + orange/black basematerials.
+    """
+    body_pts, body_tris = _mesh_from_shape(body_shape)
+    letter_pts, letter_tris = _mesh_from_shape(letters_shape, deflection=0.08)
+
+    mat_pid = 1
+    body_id = 2
+    letters_id = 3
+    model = "\n".join(
+        [
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            '<model unit="millimeter" xml:lang="en-US" '
+            'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
+            'xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02">',
+            " <metadata name=\"Application\">ih-53-ev FuseCover AMS export</metadata>",
+            " <resources>",
+            '  <basematerials id="{}">'.format(mat_pid),
+            '   <base name="Orange" displaycolor="{}" />'.format(
+                _rgb_to_displaycolor(COLOR_BODY)
+            ),
+            '   <base name="Black" displaycolor="{}" />'.format(
+                _rgb_to_displaycolor(COLOR_LETTERS)
+            ),
+            "  </basematerials>",
+            _3mf_object_xml(body_id, "FuseCover_Body", mat_pid, 0, body_pts, body_tris),
+            _3mf_object_xml(
+                letters_id, "FuseCover_Letters", mat_pid, 1, letter_pts, letter_tris
+            ),
+            " </resources>",
+            " <build>",
+            # Separate build items => Bambu can load as one object with two parts.
+            '  <item objectid="{}" />'.format(body_id),
+            '  <item objectid="{}" />'.format(letters_id),
+            " </build>",
+            "</model>",
+            "",
+        ]
+    )
+
+    content_types = """<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+ <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+ <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>
+</Types>
+"""
+    rels = """<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+ <Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
+</Relationships>
+"""
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", content_types)
+        zf.writestr("_rels/.rels", rels)
+        zf.writestr("3D/3dmodel.model", model)
+
+
 def inject_gui_document(fcstd_path, objects):
     """freecadcmd saves no GuiDocument.xml; without it FreeCAD GUI hides objects."""
     extras = {}
@@ -304,7 +419,7 @@ def inject_gui_document(fcstd_path, objects):
     os.replace(tmp, fcstd_path)
 
 
-def cable_back_slot(x_center, y0, slot_depth, slot_w):
+def cable_back_slot(x_center, y0, slot_depth, slot_w, z_center=0.0):
     """Cable slot open at the back face, round closed end toward the front.
     Does not notch the floor, so bottom stays as wide as the top."""
     r = slot_w / 2.0
@@ -313,15 +428,38 @@ def cable_back_slot(x_center, y0, slot_depth, slot_w):
         x_cut,
         slot_depth + 1.0,
         slot_w,
-        App.Vector(x_center - x_cut / 2.0, y0 - 1.0, -r),
+        App.Vector(x_center - x_cut / 2.0, y0 - 1.0, z_center - r),
     )
     round_end = Part.makeCylinder(
         r,
         x_cut,
-        App.Vector(x_center - x_cut / 2.0, y0 - 1.0 + slot_depth, 0.0),
+        App.Vector(x_center - x_cut / 2.0, y0 - 1.0 + slot_depth, z_center),
         App.Vector(1, 0, 0),
     )
     return straight.fuse(round_end)
+
+
+def front_label_solid(text, font_path, size, depth):
+    """Letter solids for the front face: readable from outside (+Y), thickness -Y."""
+    chars = Part.makeWireString(text, font_path, size, 0.0)
+    solids = []
+    for char_wires in chars:
+        if not char_wires:
+            continue
+        # ShapeString lies in XY (letter height along +Y). Map to XZ on the front.
+        face = Part.Face(char_wires)
+        face.rotate(App.Vector(0, 0, 0), App.Vector(1, 0, 0), 90.0)
+        # Extrude into the part (-Y); outer face sits at Y=0 before placement.
+        solids.append(face.extrude(App.Vector(0, -depth, 0)))
+    label = solids[0]
+    for s in solids[1:]:
+        label = label.fuse(s)
+    label = label.removeSplitter()
+    # Mirror in X so text reads correctly when viewing the front from outside
+    # (outward normal +Y: right x up must equal +Y, not -Y).
+    mat = App.Matrix()
+    mat.scale(-1.0, 1.0, 1.0)
+    return label.transformGeometry(mat)
 
 
 def _edge_center(edge):
@@ -440,7 +578,13 @@ def build():
     # Back-open cable slots in the end walls (floor stays full width).
     for side in (-1.0, 1.0):
         shell = shell.cut(
-            cable_back_slot(side * (OUTER_L / 2.0), y0, CABLE_SLOT_DEPTH, CABLE_EXIT)
+            cable_back_slot(
+                side * (OUTER_L / 2.0),
+                y0,
+                CABLE_SLOT_DEPTH,
+                CABLE_EXIT,
+                CABLE_SLOT_Z,
+            )
         )
 
     # Blind stud pockets ~1 in deep; front face stays solid over the tips.
@@ -462,8 +606,30 @@ def build():
         )
         shell = shell.cut(pocket)
 
-    shell = shell.removeSplitter()
-    add_shape(doc, "FuseCover", shell, COLOR_COVER)
+    # Flush "MAIN FUSE" on the front: cut from body, separate letter solids for AMS.
+    def _place_front_label(solid):
+        bb = solid.BoundBox
+        solid.translate(
+            App.Vector(
+                -(bb.XMin + bb.XMax) / 2.0,
+                y1 - bb.YMax,
+                -(bb.ZMin + bb.ZMax) / 2.0,
+            )
+        )
+        return solid
+
+    letters = _place_front_label(
+        front_label_solid(LABEL_TEXT, LABEL_FONT, LABEL_SIZE, LABEL_DEPTH)
+    )
+    # Slightly deeper cutter so the recess clears the outer face cleanly.
+    cutter = _place_front_label(
+        front_label_solid(LABEL_TEXT, LABEL_FONT, LABEL_SIZE, LABEL_DEPTH + 0.15)
+    )
+    body = shell.cut(cutter).removeSplitter()
+    letters = letters.removeSplitter()
+
+    add_shape(doc, "FuseCover_Body", body, COLOR_BODY)
+    add_shape(doc, "FuseCover_Letters", letters, COLOR_LETTERS)
 
     stud_end_y = y1 - STUD_CAP - 0.5
     blade_y = stud_end_y - STUD_PROTRUSION - FUSE_H
@@ -491,25 +657,36 @@ def build():
 
     os.makedirs(OUT_DIR, exist_ok=True)
     fcstd = os.path.join(OUT_DIR, "main fuse cover.FCStd")
-    stl = os.path.join(OUT_DIR, "FuseCover.stl")
+    stl_body = os.path.join(OUT_DIR, "FuseCover_Body.stl")
+    stl_letters = os.path.join(OUT_DIR, "FuseCover_Letters.stl")
+    stl_preview = os.path.join(OUT_DIR, "FuseCover.stl")
     step = os.path.join(OUT_DIR, "FuseCover.step")
     doc.saveAs(fcstd)
     inject_gui_document(
         fcstd,
         [
-            ("FuseCover", COLOR_COVER, 0),
+            ("FuseCover_Body", COLOR_BODY, 0),
+            ("FuseCover_Letters", COLOR_LETTERS, 0),
             ("RefStud_L", COLOR_STUD, 70),
             ("RefStud_R", COLOR_STUD, 70),
             ("RefFuseBody", COLOR_FUSE_BODY, 50),
             ("RefFuseBlades", COLOR_FUSE_BLADE, 40),
         ],
     )
-    shell.exportStl(stl)
-    shell.exportStep(step)
+    body.exportStl(stl_body)
+    letters.exportStl(stl_letters)
+    # Combined preview mesh (same coords) for a quick single-file look.
+    body.fuse(letters).exportStl(stl_preview)
+    body.fuse(letters).exportStep(step)
+    ams_3mf = os.path.join(OUT_DIR, "FuseCover_AMS.3mf")
+    export_ams_3mf(ams_3mf, body, letters)
 
-    bb = shell.BoundBox
+    bb = body.BoundBox
     print("Saved", fcstd)
-    print("Saved", stl)
+    print("Saved", stl_body, "(orange body)")
+    print("Saved", stl_letters, "(black letters)")
+    print("Saved", ams_3mf, "(two objects for Bambu AMS)")
+    print("Saved", stl_preview)
     print("Saved", step)
     print(
         "bbox X {:.1f}:{:.1f} Y {:.1f}:{:.1f} Z {:.1f}:{:.1f} mm".format(
