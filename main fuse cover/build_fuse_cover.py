@@ -10,9 +10,8 @@
 #   X = along fuse (left/right), origin at mid-stud
 #   Y = 0 at open back (chassis side), +Y toward stud entry face
 #   Z = 0 at stud / fuse centerline, +Z up
-# Print: front face on the bed so AMS can print black letters in the first
-# layers. Load FuseCover_Body.stl + FuseCover_Letters.stl as one multi-part
-# object; assign orange / black; keep relative position.
+# Print: open FuseCover_AMS.3mf in Bambu Studio, front face on the bed,
+# body = orange / letters = black (PLA Basic or PETG).
 
 import math
 import os
@@ -657,10 +656,9 @@ def build():
 
     os.makedirs(OUT_DIR, exist_ok=True)
     fcstd = os.path.join(OUT_DIR, "main fuse cover.FCStd")
-    stl_body = os.path.join(OUT_DIR, "FuseCover_Body.stl")
-    stl_letters = os.path.join(OUT_DIR, "FuseCover_Letters.stl")
     stl_preview = os.path.join(OUT_DIR, "FuseCover.stl")
     step = os.path.join(OUT_DIR, "FuseCover.step")
+    ams_3mf = os.path.join(OUT_DIR, "FuseCover_AMS.3mf")
     doc.saveAs(fcstd)
     inject_gui_document(
         fcstd,
@@ -673,18 +671,13 @@ def build():
             ("RefFuseBlades", COLOR_FUSE_BLADE, 40),
         ],
     )
-    body.exportStl(stl_body)
-    letters.exportStl(stl_letters)
-    # Combined preview mesh (same coords) for a quick single-file look.
-    body.fuse(letters).exportStl(stl_preview)
-    body.fuse(letters).exportStep(step)
-    ams_3mf = os.path.join(OUT_DIR, "FuseCover_AMS.3mf")
+    combined = body.fuse(letters)
+    combined.exportStl(stl_preview)
+    combined.exportStep(step)
     export_ams_3mf(ams_3mf, body, letters)
 
     bb = body.BoundBox
     print("Saved", fcstd)
-    print("Saved", stl_body, "(orange body)")
-    print("Saved", stl_letters, "(black letters)")
     print("Saved", ams_3mf, "(two objects for Bambu AMS)")
     print("Saved", stl_preview)
     print("Saved", step)
