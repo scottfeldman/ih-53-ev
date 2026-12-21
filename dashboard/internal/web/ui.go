@@ -2,7 +2,6 @@ package web
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	. "github.com/maragudk/gomponents"
@@ -38,7 +37,7 @@ func DriveGauges(s state.Snapshot) Node {
 	return Div(Class("gauges"),
 		socCard(s),
 		Div(Class("row"),
-			metric("Pack", fmtPower(s), fmtVolt(s.Orion.PackV, s.Orion.Stale()), fmtAmp(s.Orion.PackA, s.Orion.Stale())),
+			metric("Pack", fmtPower(s), fmtVolt(s.Orion.PackV, s.Orion.PackStale()), fmtAmp(s.Orion.PackA, s.Orion.PackStale())),
 			metric("Limits",
 				fmtVal("DCL", s.Orion.DCL, "A", s.Orion.Stale()),
 				fmtVal("CCL", s.Orion.CCL, "A", s.Orion.Stale()),
@@ -114,9 +113,9 @@ func ChargePanel(s state.Snapshot) Node {
 				fmtVal("Temp", ch.TempC, "°C", stale),
 			),
 			metric("BMS",
-				fmtVal("SOC", s.Orion.SOCPct, "%", s.Orion.Stale()),
+				fmtVal("SOC", s.Orion.SOCPct, "%", s.Orion.PackStale()),
 				fmtVal("CCL", s.Orion.CCL, "A", s.Orion.Stale()),
-				fmtVal("Pack", s.Orion.PackV, "V", s.Orion.Stale()),
+				fmtVal("Pack", s.Orion.PackV, "V", s.Orion.PackStale()),
 			),
 		),
 		P(Class("note"), Text("Orion is charge master. Dashboard does not set charger voltage/current.")),
@@ -153,7 +152,21 @@ func DetailPanel(s state.Snapshot) Node {
 			Div(Class("label"), Text("Cell taps (5 × 6)")),
 			Div(Class("sub biggish"), Text(summary)),
 			cellGrid(s),
-			P(Class("note"), Text("Orion cell IDs 0–29 in tap order. Highlight = pack min/max. Dot = balancing (shunt).")),
+			P(Class("note"), Text("Tap a cell for details. Red = balancing. Lowest cell outlined when pack Δ > 10 mV.")),
+		),
+		Div(Class("row"),
+			metric("Pack health",
+				fmtVal("Ah", s.Orion.PackAh, "Ah", s.Orion.Stale()),
+				fmtVal("DOD", s.Orion.DODPct, "%", s.Orion.Stale()),
+				fmtVal("SOH", s.Orion.SOHPct, "%", s.Orion.Stale()),
+				fmtVal("Cycles", s.Orion.PackCycles, "", s.Orion.Stale()),
+			),
+			metric("Pack voltages",
+				fmtVal("Open", s.Orion.PackOpenV, "V", s.Orion.Stale()),
+				fmtVal("Sum", s.Orion.PackSummedV, "V", s.Orion.Stale()),
+				fmtVal("R", s.Orion.PackResOhm*1000, "mΩ", s.Orion.Stale()),
+				fmtVal("12V", s.Orion.SupplyV, "V", s.Orion.Stale()),
+			),
 		),
 		Div(Class("card wide"),
 			Div(Class("label"), Text("Orion faults")),
@@ -195,6 +208,7 @@ func cellGrid(s state.Snapshot) Node {
 	}
 
 	packMin, packMax := s.Orion.CellMinV, s.Orion.CellMaxV
+	markLow := packMin > 0 && (packMax-packMin)*1000 > 10
 	rows := make([]Node, 0, modules)
 	for m := 0; m < modules; m++ {
 		tapsNodes := make([]Node, 0, taps+2)
@@ -206,40 +220,27 @@ func cellGrid(s state.Snapshot) Node {
 			cls := "cell"
 			label := "—"
 			title := fmt.Sprintf("cell %d", idx)
+			stale := true
+			var cell state.CellTap
 			if idx < len(cells) {
-				c := cells[idx]
-				if c.Fresh(3*time.Second) && c.VoltageV >= 0.5 {
-					label = fmt.Sprintf("%.3f", c.VoltageV)
+				cell = cells[idx]
+				if cell.Fresh(3*time.Second) && cell.VoltageV >= 0.5 {
+					stale = false
+					label = fmt.Sprintf("%.3f", cell.VoltageV)
 					title = fmt.Sprintf("#%d  %.3f V  OCV %.3f V  %.2f mΩ",
-						c.ID, c.VoltageV, c.OpenVoltageV, c.ResistancemOhm)
-					if c.Shunting {
-						cls += " shunt"
-						title += "  SHUNT"
+						cell.ID, cell.VoltageV, cell.OpenVoltageV, cell.ResistancemOhm)
+					if cell.Shunting {
+						cls += " bal"
+						title += "  BALANCING"
 					}
-					if packMin > 0 && c.VoltageV <= packMin+0.0005 {
+					if markLow && cell.VoltageV <= packMin+0.0005 {
 						cls += " lo"
 					}
-					if packMax > 0 && c.VoltageV >= packMax-0.0005 {
-						cls += " hi"
+					if !modHave || cell.VoltageV < modMin {
+						modMin = cell.VoltageV
 					}
-					mid := (packMin + packMax) / 2
-					span := packMax - packMin
-					if span < 0.01 {
-						span = 0.01
-					}
-					switch {
-					case c.VoltageV < mid-span*0.15:
-						cls += " cool"
-					case c.VoltageV > mid+span*0.15:
-						cls += " warm"
-					default:
-						cls += " mid"
-					}
-					if !modHave || c.VoltageV < modMin {
-						modMin = c.VoltageV
-					}
-					if !modHave || c.VoltageV > modMax {
-						modMax = c.VoltageV
+					if !modHave || cell.VoltageV > modMax {
+						modMax = cell.VoltageV
 					}
 					modHave = true
 				} else {
@@ -248,7 +249,31 @@ func cellGrid(s state.Snapshot) Node {
 			} else {
 				cls += " stale"
 			}
-			tapsNodes = append(tapsNodes, Div(Class(cls), Title(title), Text(label)))
+			attrs := []Node{
+				Type("button"),
+				Class(cls),
+				Title(title),
+				Attr("data-id", fmt.Sprintf("%d", idx)),
+				Attr("data-mod", fmt.Sprintf("%d", m+1)),
+				Attr("data-tap", fmt.Sprintf("%d", t+1)),
+				Text(label),
+			}
+			if stale {
+				attrs = append(attrs, Attr("data-stale", "1"))
+			} else {
+				bal := "0"
+				if cell.Shunting {
+					bal = "1"
+				}
+				attrs = append(attrs,
+					Attr("data-stale", "0"),
+					Attr("data-v", fmt.Sprintf("%.4f", cell.VoltageV)),
+					Attr("data-ocv", fmt.Sprintf("%.4f", cell.OpenVoltageV)),
+					Attr("data-ir", fmt.Sprintf("%.2f", cell.ResistancemOhm)),
+					Attr("data-bal", bal),
+				)
+			}
+			tapsNodes = append(tapsNodes, Button(attrs...))
 		}
 		if modHave {
 			tapsNodes = append(tapsNodes, Div(Class("cell-delta"),
@@ -262,7 +287,7 @@ func cellGrid(s state.Snapshot) Node {
 }
 
 func socCard(s state.Snapshot) Node {
-	if s.Orion.Stale() {
+	if s.Orion.PackStale() {
 		return Div(Class("card soc"),
 			Div(Class("label"), Text("State of charge")),
 			Div(Class("big nodata"), Text("NO DATA")),
@@ -313,7 +338,7 @@ func busHealth(s state.Snapshot) Node {
 }
 
 func fmtPower(s state.Snapshot) Node {
-	if s.Orion.Stale() {
+	if s.Orion.PackStale() {
 		return Text("NO DATA")
 	}
 	return Text(fmt.Sprintf("%.1f kW", s.Orion.PackKW()))
@@ -361,46 +386,71 @@ func fmtSpeed(s state.Snapshot) Node {
 	return Text(fmt.Sprintf("%.1f mph", s.Hyper.SpeedMPH))
 }
 
-func CANDump(frames []state.CANFrame, total uint64, hz float64) Node {
+func CANDump(frames []state.CANFrame, total uint64, hz float64, live bool) Node {
 	ids := map[uint32]struct{}{}
 	for _, f := range frames {
 		ids[f.ID] = struct{}{}
 	}
 	status := fmt.Sprintf("%.0f /s · %d IDs · %d frames", hz, len(ids), total)
-	if len(frames) == 0 {
-		return Div(Class("gauges"),
-			Div(Class("card wide"),
-				Div(Class("label"), Text("CAN bus")),
-				Div(Class("sub biggish"), Text("Waiting for frames…")),
-			),
+	if !live {
+		status = "PAUSED · " + status
+	}
+	stopCls, goCls := "btn", "btn can-btn-on"
+	if !live {
+		stopCls, goCls = "btn can-btn-on", "btn"
+	}
+	body := []Node{Div(Class("sub biggish"), Text("Waiting for frames…"))}
+	if len(frames) > 0 {
+		lines := make([]Node, 0, len(frames)+1)
+		lines = append(lines, Div(Class("can-line can-cols"),
+			Span(Class("can-raw"), Text("ID          DLC  data")),
+			Span(Class("can-dec"), Text("decode")),
+		))
+		for _, f := range frames {
+			dec := decodeCAN(f)
+			if dec == "" {
+				dec = "—"
+			}
+			lines = append(lines, Div(Class("can-line"),
+				Span(Class("can-raw"), Text(formatCANLine(f))),
+				Span(Class("can-dec"), Text(dec)),
+			))
+		}
+		body = []Node{Div(Class("can-dump"), Group(lines))}
+	}
+	wrap := []Node{ID("can-live")}
+	if live {
+		wrap = append(wrap,
+			Attr("hx-get", "/partials/can?live=1"),
+			Attr("hx-trigger", "every 250ms"),
+			Attr("hx-swap", "outerHTML"),
 		)
 	}
-	lines := make([]Node, 0, len(frames))
-	for _, f := range frames {
-		lines = append(lines, Div(Class("can-line"), Text(formatCANLine(f))))
-	}
-	return Div(Class("gauges"),
-		Div(Class("card wide can-card"),
-			Div(Class("label"), Text("CAN bus")),
-			Div(Class("sub"), Text(status)),
-			Div(Class("can-dump"), Group(lines)),
+	return Div(append(wrap,
+		Div(Class("gauges"),
+			Div(Class("card wide can-card"),
+				Div(Class("can-head"),
+					Div(Class("label"), Text("CAN bus")),
+					Div(Class("can-btns"),
+						Button(Type("button"), Class(stopCls),
+							Attr("hx-get", "/partials/can?live=0"),
+							Attr("hx-target", "#can-live"),
+							Attr("hx-swap", "outerHTML"),
+							Text("Stop"),
+						),
+						Button(Type("button"), Class(goCls),
+							Attr("hx-get", "/partials/can?live=1"),
+							Attr("hx-target", "#can-live"),
+							Attr("hx-swap", "outerHTML"),
+							Text("Continue"),
+						),
+					),
+				),
+				Div(Class("sub"), Text(status)),
+				Group(body),
+			),
 		),
-	)
-}
-
-func formatCANLine(f state.CANFrame) string {
-	id := fmt.Sprintf("%03X", f.ID)
-	if f.Ext {
-		id = fmt.Sprintf("%08X", f.ID)
-	}
-	var hex strings.Builder
-	for i := 0; i < f.Len; i++ {
-		if i > 0 {
-			hex.WriteByte(' ')
-		}
-		fmt.Fprintf(&hex, "%02X", f.Data[i])
-	}
-	return fmt.Sprintf("%s   [%d]  %s", id, f.Len, hex.String())
+	)...)
 }
 
 func chargerBits(s state.Snapshot) string {

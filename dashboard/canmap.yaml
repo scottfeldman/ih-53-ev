@@ -1,8 +1,11 @@
 # CAN layouts for the IH-53 dash (everyone on Orion CAN1 @ 250 kbps).
 #
-# Orion custom messages match the utility CANBUS Messages editor
-# (standard 11-bit, big-endian, CAN1, ~104 ms). Pack SOC uses the
-# utility default (0.5% counts); dash scale is 0.5.
+# Matches live Orion broadcasts / Orion_CANBUS.dbc:
+#   0x6B0 pack A/V/SOC
+#   0x6B1 DCL/CCL/temps
+#   0x6B2 Ah/DOD/SOH/cycles/avg temp
+#   0x6B3 open V/summed V/resistance/12 V
+#   0x36  cell broadcast
 #
 # HyPer: program TPDOs in TAU SmartView. Do not add Node ID to the ID.
 #   Words are little-endian. Temps use SmartView's +40 °C offset.
@@ -20,16 +23,38 @@ orion:
         - { name: pack_a, byte: 0, type: i16, scale: 0.1, unit: A }
         - { name: pack_v, byte: 2, type: u16, scale: 0.1, unit: V }
         - { name: soc_pct, byte: 4, type: u8, scale: 0.5, unit: "%" }
-        # bytes 5–6 relay state, byte 7 checksum — unused by the dash
+        # bytes 5–6 Relay State, byte 7 Checksum
 
     - id: 0x6B1
       rate_ms: 104
       endian: be
       fields:
         - { name: dcl, byte: 0, type: u16, scale: 1, unit: A }
-        - { name: high_temp_c, byte: 2, type: i16, scale: 1, unit: "°C" }
-        - { name: low_temp_c, byte: 4, type: i8, scale: 1, unit: "°C" }
-        # byte 6 blank, byte 7 checksum
+        - { name: ccl, byte: 2, type: u16, scale: 1, unit: A }
+        - { name: high_temp_c, byte: 4, type: i8, scale: 1, unit: "°C" }
+        - { name: low_temp_c, byte: 5, type: i8, scale: 1, unit: "°C" }
+        # byte 6 Blank, byte 7 Checksum
+
+    - id: 0x6B2
+      rate_ms: 104
+      endian: be
+      fields:
+        - { name: pack_ah, byte: 0, type: u16, scale: 0.1, unit: Ah }
+        - { name: dod_pct, byte: 2, type: u8, scale: 0.5, unit: "%" }
+        - { name: soh_pct, byte: 3, type: u8, scale: 1, unit: "%" }
+        - { name: pack_cycles, byte: 4, type: u16, scale: 1 }
+        - { name: avg_temp_c, byte: 6, type: i8, scale: 1, unit: "°C" }
+        # byte 7 Checksum
+
+    - id: 0x6B3
+      rate_ms: 104
+      endian: be
+      fields:
+        - { name: pack_open_v, byte: 0, type: u16, scale: 0.1, unit: V }
+        - { name: pack_summed_v, byte: 2, type: u16, scale: 0.01, unit: V }
+        - { name: pack_resistance_ohm, byte: 4, type: u16, scale: 0.001, unit: ohm }
+        - { name: supply_v, byte: 6, type: u8, scale: 0.1, unit: V }
+        # byte 7 Checksum
 
   # Orion utility → CANBUS Settings → Enable Battery Cell Broadcast on CAN1.
   cell_broadcast:

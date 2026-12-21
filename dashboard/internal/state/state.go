@@ -43,7 +43,14 @@ type OrionState struct {
 	HighTempC    float64
 	LowTempC     float64
 	AvgTempC     float64
+	PackAh       float64
+	DODPct       float64
+	SOHPct       float64
 	PackCycles   float64
+	PackOpenV    float64
+	PackSummedV  float64
+	PackResOhm   float64
+	SupplyV      float64
 	CellMinV     float64
 	CellMaxV     float64
 	CellDeltaV   float64
@@ -54,6 +61,7 @@ type OrionState struct {
 	FaultCount   int
 	DTCs         []string
 	SeenAt       time.Time
+	PackSeenAt   time.Time // last pack V/A/SOC broadcast (0x6B0)
 	BroadcastAt  time.Time // last matching canmap broadcast (not OBD2 poll)
 	FaultsSeenAt time.Time
 }
@@ -74,6 +82,10 @@ func (c CellTap) Fresh(maxAge time.Duration) bool {
 
 func (o OrionState) Stale() bool {
 	return o.SeenAt.IsZero() || time.Since(o.SeenAt) > OrionStale
+}
+
+func (o OrionState) PackStale() bool {
+	return o.PackSeenAt.IsZero() || time.Since(o.PackSeenAt) > OrionStale
 }
 
 func (o OrionState) PackKW() float64 {
@@ -176,7 +188,7 @@ func (s Snapshot) IsCharging() bool {
 	if !s.Charger.Stale() && s.Charger.Charging {
 		return true
 	}
-	if !s.Orion.Stale() && s.Orion.PackA < -1.0 {
+	if !s.Orion.PackStale() && s.Orion.PackA < -1.0 {
 		return true
 	}
 	return false
@@ -220,7 +232,14 @@ func (s *VehicleState) Demo() {
 		HighTempC:    28,
 		LowTempC:     24,
 		AvgTempC:     26,
+		PackAh:       48.0,
+		DODPct:       27.5,
+		SOHPct:       98,
 		PackCycles:   12,
+		PackOpenV:    118.2,
+		PackSummedV:  118.35,
+		PackResOhm:   0.012,
+		SupplyV:      13.2,
 		CellMinV:     minV,
 		CellMaxV:     maxV,
 		CellDeltaV:   maxV - minV,
@@ -230,6 +249,7 @@ func (s *VehicleState) Demo() {
 		CellsSeenAt:  now,
 		DTCs:         nil,
 		SeenAt:       now,
+		PackSeenAt:   now,
 		BroadcastAt:  now,
 		FaultsSeenAt: now,
 	}

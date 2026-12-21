@@ -63,7 +63,11 @@ Program custom messages in the Orion utility (**CANBUS Settings → Edit CANBUS 
 | ID | Rate | Contents |
 |----|------|----------|
 | `0x6B0` | 104 ms | pack A (i16 ×0.1), pack V (u16 ×0.1), SOC (u8 ×0.5%), relay, checksum |
-| `0x6B1` | 104 ms | DCL (u16 A), high temp (i16 °C), low temp (i8 °C), checksum |
+| `0x6B1` | 104 ms | DCL (u16 A), CCL (u16 A), high temp (i8 °C), low temp (i8 °C), checksum |
+| `0x6B2` | 104 ms | Ah (u16 ×0.1), DOD (u8 ×0.5%), SOH (u8 %), cycles (u16), avg temp (i8 °C), checksum |
+| `0x6B3` | 104 ms | open V (u16 ×0.1), summed V (u16 ×0.01), resistance (u16 ×0.001 Ω), 12 V (u8 ×0.1), checksum |
+
+Export reference: [`Orion_CANBUS.dbc`](Orion_CANBUS.dbc). All four must be **enabled**, **Transmit**, **CAN1**, Speed **104 ms**. **Pack CCL** field length = **2** bytes.
 
 **Cell broadcast** (all 30 taps): Orion utility → CANBUS Settings → **Enable Battery Cell Broadcast** on CAN1, ID **`0x36`** (matches `canmap.yaml`). Each frame is one tap: ID, instant V, IR + shunt bit, open V, checksum. The Detail page shows a **5×6** grid (modules × taps).
 

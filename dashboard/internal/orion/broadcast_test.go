@@ -53,6 +53,9 @@ func TestBroadcastDrive(t *testing.T) {
 	if o.PackA != 42 {
 		t.Errorf("A=%v", o.PackA)
 	}
+	if o.PackSeenAt.IsZero() {
+		t.Error("PackSeenAt not set")
+	}
 }
 
 func TestBroadcastLimits(t *testing.T) {
@@ -60,22 +63,85 @@ func TestBroadcastLimits(t *testing.T) {
 	vs := &state.VehicleState{}
 
 	lim := make([]byte, 8)
-	binary.BigEndian.PutUint16(lim[0:2], 400)
-	binary.BigEndian.PutUint16(lim[2:4], 28)
-	lim[4] = 24
+	binary.BigEndian.PutUint16(lim[0:2], 269)
+	binary.BigEndian.PutUint16(lim[2:4], 47)
+	lim[4] = 16
+	lim[5] = 16
 	if !d.Apply(vs, canbus.Frame{ID: 0x6B1, Data: lim}) {
 		t.Fatal("6B1")
 	}
 
 	o := vs.Snapshot().Orion
-	if o.DCL != 400 {
+	if o.DCL != 269 {
 		t.Errorf("DCL=%v", o.DCL)
 	}
-	if o.HighTempC != 28 {
+	if o.CCL != 47 {
+		t.Errorf("CCL=%v", o.CCL)
+	}
+	if o.HighTempC != 16 {
 		t.Errorf("high=%v", o.HighTempC)
 	}
-	if o.LowTempC != 24 {
+	if o.LowTempC != 16 {
 		t.Errorf("low=%v", o.LowTempC)
+	}
+	if o.AvgTempC != 16 {
+		t.Errorf("avg=%v", o.AvgTempC)
+	}
+	if !o.PackStale() {
+		t.Error("0x6B1 must not mark pack V/A/SOC as fresh")
+	}
+}
+
+func TestBroadcastHealthAndVoltages(t *testing.T) {
+	d := NewDecoder(testBroadcastMap(t))
+	vs := &state.VehicleState{}
+
+	health := make([]byte, 8)
+	binary.BigEndian.PutUint16(health[0:2], 84) // 8.4 Ah
+	health[2] = 94                              // 47% DOD
+	health[3] = 100                             // SOH
+	binary.BigEndian.PutUint16(health[4:6], 0)
+	health[6] = 16
+	if !d.Apply(vs, canbus.Frame{ID: 0x6B2, Data: health}) {
+		t.Fatal("6B2")
+	}
+
+	volt := make([]byte, 8)
+	binary.BigEndian.PutUint16(volt[0:2], 237)  // 23.7 V open
+	binary.BigEndian.PutUint16(volt[2:4], 2370) // 23.70 V summed
+	binary.BigEndian.PutUint16(volt[4:6], 4)    // 0.004 ohm
+	volt[6] = 110                               // 11.0 V
+	if !d.Apply(vs, canbus.Frame{ID: 0x6B3, Data: volt}) {
+		t.Fatal("6B3")
+	}
+
+	o := vs.Snapshot().Orion
+	if o.PackAh < 8.3 || o.PackAh > 8.5 {
+		t.Errorf("Ah=%v", o.PackAh)
+	}
+	if o.DODPct != 47 {
+		t.Errorf("DOD=%v", o.DODPct)
+	}
+	if o.SOHPct != 100 {
+		t.Errorf("SOH=%v", o.SOHPct)
+	}
+	if o.PackCycles != 0 {
+		t.Errorf("cycles=%v", o.PackCycles)
+	}
+	if o.AvgTempC != 16 {
+		t.Errorf("avg=%v", o.AvgTempC)
+	}
+	if o.PackOpenV < 23.6 || o.PackOpenV > 23.8 {
+		t.Errorf("open=%v", o.PackOpenV)
+	}
+	if o.PackSummedV < 23.69 || o.PackSummedV > 23.71 {
+		t.Errorf("sum=%v", o.PackSummedV)
+	}
+	if o.PackResOhm < 0.0039 || o.PackResOhm > 0.0041 {
+		t.Errorf("R=%v", o.PackResOhm)
+	}
+	if o.SupplyV < 10.9 || o.SupplyV > 11.1 {
+		t.Errorf("12V=%v", o.SupplyV)
 	}
 }
 

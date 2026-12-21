@@ -139,14 +139,21 @@ func (d *Decoder) Apply(vs *state.VehicleState, f canbus.Frame) bool {
 	}
 	now := time.Now()
 	vs.UpdateOrion(func(o *state.OrionState) {
+		pack := false
 		if v, ok := vals["soc_pct"]; ok {
 			o.SOCPct = v
+			pack = true
 		}
 		if v, ok := vals["pack_v"]; ok {
 			o.PackV = v
+			pack = true
 		}
 		if v, ok := vals["pack_a"]; ok {
 			o.PackA = v
+			pack = true
+		}
+		if pack {
+			o.PackSeenAt = now
 		}
 		if v, ok := vals["ccl"]; ok {
 			o.CCL = v
@@ -162,6 +169,34 @@ func (d *Decoder) Apply(vs *state.VehicleState, f canbus.Frame) bool {
 		}
 		if v, ok := vals["avg_temp_c"]; ok {
 			o.AvgTempC = v
+		} else if _, hi := vals["high_temp_c"]; hi {
+			if _, lo := vals["low_temp_c"]; lo {
+				o.AvgTempC = (o.HighTempC + o.LowTempC) / 2
+			}
+		}
+		if v, ok := vals["pack_ah"]; ok {
+			o.PackAh = v
+		}
+		if v, ok := vals["dod_pct"]; ok {
+			o.DODPct = v
+		}
+		if v, ok := vals["soh_pct"]; ok {
+			o.SOHPct = v
+		}
+		if v, ok := vals["pack_cycles"]; ok {
+			o.PackCycles = v
+		}
+		if v, ok := vals["pack_open_v"]; ok {
+			o.PackOpenV = v
+		}
+		if v, ok := vals["pack_summed_v"]; ok {
+			o.PackSummedV = v
+		}
+		if v, ok := vals["pack_resistance_ohm"]; ok {
+			o.PackResOhm = v
+		}
+		if v, ok := vals["supply_v"]; ok {
+			o.SupplyV = v
 		}
 		if v, ok := vals["cell_min_v"]; ok {
 			o.CellMinV = v
@@ -169,9 +204,6 @@ func (d *Decoder) Apply(vs *state.VehicleState, f canbus.Frame) bool {
 		if v, ok := vals["cell_max_v"]; ok {
 			o.CellMaxV = v
 			o.CellDeltaV = o.CellMaxV - o.CellMinV
-		}
-		if v, ok := vals["pack_cycles"]; ok {
-			o.PackCycles = v
 		}
 		if v, ok := vals["fault_count"]; ok {
 			o.FaultCount = int(v)

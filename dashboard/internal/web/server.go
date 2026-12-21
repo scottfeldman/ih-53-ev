@@ -106,6 +106,7 @@ func (s *Server) handleDetail(c *fiber.Ctx) error {
 		Div(ID("gauges"), Attr("hx-get", "/partials/detail"), Attr("hx-trigger", "load, every 500ms"),
 			DetailPanel(s.State.Snapshot()),
 		),
+		cellPopup(),
 	))
 }
 
@@ -125,15 +126,13 @@ func (s *Server) handleDetailPartial(c *fiber.Ctx) error {
 func (s *Server) handleCAN(c *fiber.Ctx) error {
 	frames, total, hz := s.State.CANDump()
 	return render(c, pageShell("CAN", "can",
-		Div(ID("gauges"), Attr("hx-get", "/partials/can"), Attr("hx-trigger", "load, every 250ms"),
-			CANDump(frames, total, hz),
-		),
+		CANDump(frames, total, hz, true),
 	))
 }
 
 func (s *Server) handleCANPartial(c *fiber.Ctx) error {
 	frames, total, hz := s.State.CANDump()
-	return render(c, CANDump(frames, total, hz))
+	return render(c, CANDump(frames, total, hz, c.Query("live") != "0"))
 }
 
 func (s *Server) handleClearFaults(c *fiber.Ctx) error {
@@ -201,6 +200,102 @@ func (s *Server) handleHTMX(c *fiber.Ctx) error {
 	return c.SendString(htmxMinJS)
 }
 
+func cellPopup() Node {
+	return Div(ID("cell-pop"), Class("cell-pop"), Attr("hidden", "hidden"),
+		Div(Class("cell-pop-card"),
+			Button(Type("button"), Class("cell-pop-x"), Attr("data-close", "1"), Attr("aria-label", "Close"), Text("×")),
+			Div(Class("label"), ID("cell-pop-title"), Text("Cell")),
+			Div(Class("big"), ID("cell-pop-v"), Text("—")),
+			Div(Class("line"), ID("cell-pop-ocv"), Text("Open: —")),
+			Div(Class("line"), ID("cell-pop-sag"), Text("Sag: —")),
+			Div(Class("line"), ID("cell-pop-ir"), Text("IR: —")),
+			Div(Class("line"), ID("cell-pop-bal"), Text("Balance: —")),
+		),
+	)
+}
+
+const cellPopupJS = `
+(function () {
+  var selected = null;
+  function pop() { return document.getElementById("cell-pop"); }
+  function setText(id, text) {
+    var el = document.getElementById(id);
+    if (el) el.textContent = text;
+  }
+  function fill(el) {
+    if (!el) return;
+    var id = el.getAttribute("data-id");
+    var mod = el.getAttribute("data-mod");
+    var tap = el.getAttribute("data-tap");
+    setText("cell-pop-title", "Cell " + id + "  ·  M" + mod + " tap " + tap);
+    if (el.getAttribute("data-stale") === "1") {
+      setText("cell-pop-v", "NO DATA");
+      setText("cell-pop-ocv", "Open: —");
+      setText("cell-pop-sag", "Sag: —");
+      setText("cell-pop-ir", "IR: —");
+      setText("cell-pop-bal", "Balance: —");
+      return;
+    }
+    var v = parseFloat(el.getAttribute("data-v"));
+    var ocv = parseFloat(el.getAttribute("data-ocv"));
+    var ir = parseFloat(el.getAttribute("data-ir"));
+    var bal = el.getAttribute("data-bal") === "1";
+    setText("cell-pop-v", v.toFixed(3) + " V");
+    setText("cell-pop-ocv", "Open: " + ocv.toFixed(3) + " V");
+    setText("cell-pop-sag", "Sag: " + ((ocv - v) * 1000).toFixed(1) + " mV");
+    setText("cell-pop-ir", "IR: " + ir.toFixed(2) + " mΩ");
+    setText("cell-pop-bal", "Balance: " + (bal ? "YES" : "no"));
+  }
+  function place(el) {
+    var p = pop();
+    if (!p || !el) return;
+    var r = el.getBoundingClientRect();
+    p.hidden = false;
+    var w = p.offsetWidth;
+    var h = p.offsetHeight;
+    var left = r.right + 8;
+    var top = r.top;
+    if (left + w > window.innerWidth - 8) left = r.left - w - 8;
+    if (left < 8) left = 8;
+    if (top + h > window.innerHeight - 8) top = window.innerHeight - h - 8;
+    if (top < 8) top = 8;
+    p.style.left = left + "px";
+    p.style.top = top + "px";
+  }
+  function openCell(el) {
+    selected = el.getAttribute("data-id");
+    fill(el);
+    place(el);
+  }
+  function closePop() {
+    selected = null;
+    var p = pop();
+    if (p) p.hidden = true;
+  }
+  document.addEventListener("click", function (e) {
+    if (e.target.closest("#cell-pop [data-close]")) {
+      closePop();
+      return;
+    }
+    if (e.target.closest("#cell-pop")) return;
+    var cell = e.target.closest(".cell[data-id]");
+    if (cell) {
+      openCell(cell);
+      return;
+    }
+    closePop();
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") closePop();
+  });
+  document.body.addEventListener("htmx:afterSwap", function () {
+    if (selected == null) return;
+    var el = document.querySelector('.cell[data-id="' + selected + '"]');
+    if (el) fill(el);
+  });
+})();
+`
+
 func pageShell(title, active string, body ...Node) Node {
 	nav := func(href, label, key string) Node {
 		cls := "nav"
@@ -217,6 +312,7 @@ func pageShell(title, active string, body ...Node) Node {
 			TitleEl(Text("IH-53 · "+title)),
 			StyleEl(Type("text/css"), Raw(css)),
 			Script(Src("/static/htmx.min.js"), Defer()),
+			Script(Raw(cellPopupJS)),
 		),
 		Body(
 			Div(ID("sse"), Attr("hx-ext", "sse"), Attr("sse-connect", "/events"), Style("display:none")),

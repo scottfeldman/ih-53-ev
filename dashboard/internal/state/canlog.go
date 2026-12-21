@@ -2,7 +2,7 @@ package state
 
 import "time"
 
-const canLogCap = 80
+const canLogCap = 32
 
 // CANFrame is one received bus frame for the live dump tab.
 type CANFrame struct {
