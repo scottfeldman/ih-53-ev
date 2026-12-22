@@ -47,8 +47,13 @@ func (d *Demux) Run(ctx context.Context) {
 		if d.LogAll {
 			log.Printf("can %s", canbus.FormatFrame(f))
 		}
-		if d.Clear != nil && d.Clear.HandleFrame(f) {
-			continue
+		if d.Clear != nil {
+			if !f.Ext && (f.ID == 0x7E3 || f.ID == 0x7DF) {
+				d.Clear.NoteUtility()
+			}
+			if d.Clear.HandleFrame(f) {
+				continue
+			}
 		}
 		if d.Orion != nil && d.Orion.Apply(d.State, f) {
 			continue

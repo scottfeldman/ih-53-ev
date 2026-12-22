@@ -208,7 +208,7 @@ configure_desktop
 
 echo "Installing dependencies..."
 apt-get update -qq
-deps=(curl can-utils)
+deps=(curl can-utils gpsd gpsd-clients)
 if ! command -v go >/dev/null 2>&1; then
 	deps+=(golang-go)
 fi
@@ -216,6 +216,32 @@ if ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/
 	deps+=(chromium)
 fi
 apt-get install -y "${deps[@]}"
+
+configure_gps() {
+	echo "Configuring gpsd for GlobalSat BU-353N (optional USB GPS)..."
+	cat << 'GPSD_CONF' > /etc/default/gpsd
+# GlobalSat BU-353N USB GPS (Prolific PL2303).
+# Hotplugged via udev; when not attached, gpsd stays idle and the
+# dashboard falls back to HyPer X1 CAN speed.
+START_DAEMON="true"
+USBAUTO="true"
+DEVICES=""
+GPSD_OPTIONS="-n"
+GPSD_CONF
+
+	cat << 'UDEV_RULE' > /etc/udev/rules.d/65-globalsat-bu353n.rules
+# GlobalSat BU-353N USB GPS (Prolific PL2303 / PL2303GC)
+SUBSYSTEM=="tty", ATTRS{idVendor}=="067b", ATTRS{idProduct}=="2303", SYMLINK+="gps-bu353n", TAG+="systemd", ENV{SYSTEMD_WANTS}="gpsdctl@%k.service"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="067b", ATTRS{idProduct}=="23a3", SYMLINK+="gps-bu353n", TAG+="systemd", ENV{SYSTEMD_WANTS}="gpsdctl@%k.service"
+UDEV_RULE
+
+	udevadm control --reload-rules || true
+	systemctl enable gpsd.socket gpsd.service
+	systemctl restart gpsd.socket gpsd.service || true
+	udevadm trigger --subsystem-match=tty --attr-match=idVendor=067b || true
+}
+
+configure_gps
 
 CHROMIUM="$(command -v chromium || command -v chromium-browser || true)"
 if [[ -z "${CHROMIUM}" ]]; then
@@ -313,8 +339,8 @@ BROWSER_UNIT
 cat << UNIT > /etc/systemd/system/ih53ev-dashboard.service
 [Unit]
 Description=IH-53 EV CAN dashboard
-After=network-online.target sys-subsystem-net-devices-can0.device
-Wants=network-online.target
+After=network-online.target sys-subsystem-net-devices-can0.device gpsd.socket
+Wants=network-online.target gpsd.socket
 # can0 is configured by systemd-networkd (80-can0.network) at 250000 bit/s.
 
 [Service]
@@ -323,7 +349,7 @@ User=${APP_USER}
 Group=${APP_USER}
 SupplementaryGroups=netdev
 WorkingDirectory=${INSTALL_DIR}
-ExecStart=${INSTALL_DIR}/ih53ev-dashboard --iface can0 --listen :10000 --canmap ${INSTALL_DIR}/canmap.yaml
+ExecStart=${INSTALL_DIR}/ih53ev-dashboard --iface can0 --listen :10000 --canmap ${INSTALL_DIR}/canmap.yaml --gpsd 127.0.0.1:2947
 Restart=always
 RestartSec=2
 AmbientCapabilities=CAP_NET_RAW

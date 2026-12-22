@@ -38,21 +38,21 @@ type Snapshot struct {
 }
 
 type OrionState struct {
-	SOCPct       float64
-	PackV        float64
-	PackA        float64
-	CCL          float64
-	DCL          float64
-	HighTempC    float64
-	LowTempC     float64
-	AvgTempC     float64
-	PackAh       float64
-	DODPct       float64
-	SOHPct       float64
-	PackCycles   float64
-	PackOpenV    float64
-	PackSummedV  float64
-	PackResOhm   float64
+	SOCPct         float64
+	PackV          float64
+	PackA          float64
+	CCL            float64
+	DCL            float64
+	HighTempC      float64
+	LowTempC       float64
+	AvgTempC       float64
+	PackAh         float64
+	DODPct         float64
+	SOHPct         float64
+	PackCycles     float64
+	PackOpenV      float64
+	PackSummedV    float64
+	PackResOhm     float64
 	SupplyV        float64
 	RelayState     uint16
 	J1772PlugState uint8
@@ -61,18 +61,19 @@ type OrionState struct {
 	J1772ACV       float64
 	J1772SeenAt    time.Time
 	CellMinV       float64
-	CellMaxV     float64
-	CellDeltaV   float64
-	Cells        []CellTap // per-tap from Orion cell broadcast (30 = 5×6)
-	CellModules  int
-	CellTaps     int
-	CellsSeenAt  time.Time
-	FaultCount   int
-	DTCs         []string
-	SeenAt       time.Time
-	PackSeenAt   time.Time // last pack V/A/SOC broadcast (0x6B0)
-	BroadcastAt  time.Time // last matching canmap broadcast (not OBD2 poll)
-	FaultsSeenAt time.Time
+	CellMaxV       float64
+	CellDeltaV     float64
+	Cells          []CellTap // per-tap from Orion cell broadcast (30 = 5×6)
+	CellModules    int
+	CellTaps       int
+	CellsSeenAt    time.Time
+	FaultCount     int
+	DTCs           []string
+	OBD2Busy       bool // another tool is talking OBD2 on CAN1
+	SeenAt         time.Time
+	PackSeenAt     time.Time // last pack V/A/SOC broadcast (0x6B0)
+	BroadcastAt    time.Time // last matching canmap broadcast (not OBD2 poll)
+	FaultsSeenAt   time.Time
 }
 
 // CellTap is one Orion voltage-sense group (Tesla module tap).
@@ -109,6 +110,16 @@ func (o OrionState) AlwaysOn() bool        { return o.RelayState&(1<<5) != 0 }
 func (o OrionState) IsReadyInput() bool    { return o.RelayState&(1<<6) != 0 }
 func (o OrionState) IsChargingInput() bool { return o.RelayState&(1<<7) != 0 }
 func (o OrionState) ChargeMode() bool      { return o.RelayState&(1<<10) != 0 }
+
+// Vehicle contactor coils inferred from Orion Relay_State.
+// K2: Ready Power AND Discharge Enable.
+// K4: Always-On Power AND Discharge Enable (DCIS key).
+// T92: Charge Power AND Charger Safety.
+// K3: Ready Power — Ready/Precharge sits on the Blue Sea switched bus.
+func (o OrionState) K2Closed() bool  { return o.IsReadyInput() && o.DischargeRelay() }
+func (o OrionState) K4Closed() bool  { return o.AlwaysOn() && o.DischargeRelay() }
+func (o OrionState) T92Closed() bool { return o.IsChargingInput() && o.ChargerSafety() }
+func (o OrionState) K3Closed() bool  { return o.IsReadyInput() }
 
 func (o OrionState) PackKW() float64 {
 	return o.PackV * o.PackA / 1000.0
@@ -283,37 +294,37 @@ func (s *VehicleState) Demo() {
 		}
 	}
 	s.orion = OrionState{
-		SOCPct:       72.5,
-		PackV:        118.4,
-		PackA:        42.0,
-		CCL:          20.0,
-		DCL:          400.0,
-		HighTempC:    28,
-		LowTempC:     24,
-		AvgTempC:     26,
-		PackAh:       48.0,
-		DODPct:       27.5,
-		SOHPct:       98,
-		PackCycles:   12,
-		PackOpenV:    118.2,
-		PackSummedV:  118.35,
-		PackResOhm:   0.012,
+		SOCPct:         72.5,
+		PackV:          118.4,
+		PackA:          42.0,
+		CCL:            20.0,
+		DCL:            400.0,
+		HighTempC:      28,
+		LowTempC:       24,
+		AvgTempC:       26,
+		PackAh:         48.0,
+		DODPct:         27.5,
+		SOHPct:         98,
+		PackCycles:     12,
+		PackOpenV:      118.2,
+		PackSummedV:    118.35,
+		PackResOhm:     0.012,
 		SupplyV:        13.2,
 		RelayState:     0x0063, // Discharge + Charge + AlwaysOn + IsReady
 		J1772PlugState: 1,      // Disconnected while driving
 		J1772SeenAt:    now,
 		CellMinV:       minV,
-		CellMaxV:     maxV,
-		CellDeltaV:   maxV - minV,
-		Cells:        cells,
-		CellModules:  5,
-		CellTaps:     6,
-		CellsSeenAt:  now,
-		DTCs:         nil,
-		SeenAt:       now,
-		PackSeenAt:   now,
-		BroadcastAt:  now,
-		FaultsSeenAt: now,
+		CellMaxV:       maxV,
+		CellDeltaV:     maxV - minV,
+		Cells:          cells,
+		CellModules:    5,
+		CellTaps:       6,
+		CellsSeenAt:    now,
+		DTCs:           nil,
+		SeenAt:         now,
+		PackSeenAt:     now,
+		BroadcastAt:    now,
+		FaultsSeenAt:   now,
 	}
 	s.charger = ChargerState{
 		OutputV: 0, OutputA: 0, TempC: 35,

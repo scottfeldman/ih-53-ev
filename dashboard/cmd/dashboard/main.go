@@ -81,7 +81,7 @@ func main() {
 			LogAll:    *logAll,
 		}
 		go demux.Run(ctx)
-		log.Printf("can %s @ 250 kbps: Orion broadcasts listen-only (J1939 SA 0x%02X); clear-DTC is sole TX", *iface, cm.Orion.J1939SA)
+		log.Printf("can %s @ 250 kbps: Orion broadcasts listen-only (J1939 SA 0x%02X); OBD2 DTC poll/clear is sole TX", *iface, cm.Orion.J1939SA)
 		if *gpsdAddr != "" {
 			gc := &gps.Client{Addr: *gpsdAddr, State: vs}
 			go gc.Run(ctx)

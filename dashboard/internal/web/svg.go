@@ -257,14 +257,13 @@ type j1772Stage struct {
 }
 
 type j1772Diag struct {
-	PlugState    int    // 0..4 when 0x6B4 live, -1 when fallback
-	Badge        string // e.g. "STATE 4 · CHARGING"
-	BadgeTone    nodeStatus
-	Callout      string
-	CalloutTone  nodeStatus
-	Stages       [5]j1772Stage
-	Has0x6B4     bool
-	ShouldExpand bool
+	PlugState   int    // 0..4 when 0x6B4 live, -1 when fallback
+	Badge       string // e.g. "STATE 4 · CHARGING"
+	BadgeTone   nodeStatus
+	Callout     string
+	CalloutTone nodeStatus
+	Stages      [5]j1772Stage
+	Has0x6B4    bool
 }
 
 func diagnoseJ1772(s state.Snapshot) j1772Diag {
@@ -346,7 +345,6 @@ func diagnoseJ1772(s state.Snapshot) j1772Diag {
 			d.Stages[0].Status = stFault
 			d.Callout = "State 0 (Invalid): Proximity/Pilot out of range — check PP (brown/white), CP (orange/white), and J1772 ground bond to BMS GND."
 			d.CalloutTone = stFault
-			d.ShouldExpand = true
 		case 1:
 			d.Badge = "STATE 1 · UNPLUGGED"
 			d.BadgeTone = stIdle
@@ -361,13 +359,11 @@ func diagnoseJ1772(s state.Snapshot) j1772Diag {
 			d.Stages[0].Status = stWarn
 			d.Callout = "State 2 (Abort): J1772 plug inserted with release button depressed — release handle latch to start charging."
 			d.CalloutTone = stWarn
-			d.ShouldExpand = true
 		case 3:
 			d.Badge = "STATE 3 · READY"
 			d.BadgeTone = stWarn
 			d.Stages[0].Detail = "LATCHED"
 			d.Stages[0].Status = stOK
-			d.ShouldExpand = true
 			if o.CCL <= 0 {
 				d.Stages[1].Detail = "CCL 0 A"
 				d.Stages[1].Status = stWarn
@@ -389,7 +385,6 @@ func diagnoseJ1772(s state.Snapshot) j1772Diag {
 			d.Stages[0].Detail = fmt.Sprintf("%.0fA AC", o.J1772ACLimitA)
 			d.Stages[0].Status = stActive
 			d.Stages[1].Status = stActive
-			d.ShouldExpand = true
 			if chargerFault != "" {
 				d.Stages[3].Status = stFault
 				d.Callout = "State 4 active, fault at charger: " + chargerFault
@@ -422,7 +417,6 @@ func diagnoseJ1772(s state.Snapshot) j1772Diag {
 			d.Stages[0].Status = stWarn
 			d.Callout = fmt.Sprintf("Unexpected J1772 Plug State %d from Orion 0x6B4.", ps)
 			d.CalloutTone = stWarn
-			d.ShouldExpand = true
 		}
 		return d
 	}
@@ -435,14 +429,12 @@ func diagnoseJ1772(s state.Snapshot) j1772Diag {
 		d.BadgeTone = stFault
 		d.Callout = "No Orion BMS frames on can0."
 		d.CalloutTone = stFault
-		d.ShouldExpand = true
 	case chargerFault != "":
 		d.Badge = "CHARGER FAULT"
 		d.BadgeTone = stFault
 		d.Stages[3].Status = stFault
 		d.Callout = chargerFault + " (add 0x6B4 in Orion for J1772 plug states 0–4)."
 		d.CalloutTone = stFault
-		d.ShouldExpand = true
 	case s.IsCharging():
 		d.Badge = "CHARGING · NO 0x6B4"
 		d.BadgeTone = stActive
@@ -451,7 +443,6 @@ func diagnoseJ1772(s state.Snapshot) j1772Diag {
 		if hasRelays && o.ChargerSafety() {
 			d.Stages[2].Status = stActive
 		}
-		d.ShouldExpand = true
 		if chgOnline {
 			d.Stages[3].Status = stActive
 			d.Callout = fmt.Sprintf("Charging via TSM2500 (%.1f V · %.1f A). Add 0x6B4 in Orion utility to show J1772 states 0–4.", c.OutputV, c.OutputA)
@@ -470,7 +461,6 @@ func diagnoseJ1772(s state.Snapshot) j1772Diag {
 		d.Stages[2].Status = stWarn
 		d.Callout = "Charge 12 V (RAC02) is present, but T92 Charger Safety is OFF — check CCL, faults, or pack full."
 		d.CalloutTone = stWarn
-		d.ShouldExpand = true
 	default:
 		d.Badge = "IDLE · ADD 0x6B4"
 		d.BadgeTone = stIdle

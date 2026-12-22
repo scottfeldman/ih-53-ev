@@ -8,6 +8,7 @@ import (
 	. "github.com/maragudk/gomponents"
 	. "github.com/maragudk/gomponents/html"
 
+	"github.com/sfeldma/ih-53-ev/dashboard/internal/orion"
 	"github.com/sfeldma/ih-53-ev/dashboard/internal/state"
 )
 
@@ -77,25 +78,31 @@ func TopbarStatus(s state.Snapshot) Node {
 }
 
 // DashView renders the fullscreen 1920x1200 Tesla-inspired main driving + diagnosis cockpit.
-func DashView(s state.Snapshot) Node {
-	j1772 := diagnoseJ1772(s)
-	chargeAttrs := []Node{Class("exp-card")}
-	if j1772.ShouldExpand {
-		chargeAttrs = append(chargeAttrs, Attr("open", "open"))
+func DashView(s state.Snapshot, packOpen bool) Node {
+	packAttrs := []Node{
+		ID("pack-panel"),
+		Class("exp-card"),
+		Attr("hx-post", "/api/pack-open"),
+		Attr("hx-trigger", "toggle"),
+		Attr("hx-swap", "none"),
+		Attr("hx-vals", `js:{open: document.getElementById('pack-panel').open ? '1' : '0'}`),
 	}
-	chargeAttrs = append(chargeAttrs,
+	if packOpen {
+		packAttrs = append(packAttrs, Attr("open", "open"))
+	}
+	packAttrs = append(packAttrs,
 		Summary(Class("exp-sum"),
 			Div(Class("exp-sum-inner"),
-				Attr("hx-get", "/partials/charge-sum"),
+				Attr("hx-get", "/partials/pack-sum"),
 				Attr("hx-trigger", "every 500ms"),
-				ChargeSummary(s),
+				PackSummary(s),
 			),
 		),
 		Div(Class("exp-body"),
 			Div(Class("exp-body-inner"),
-				Attr("hx-get", "/partials/charge-flow"),
+				Attr("hx-get", "/partials/pack-detail"),
 				Attr("hx-trigger", "every 500ms"),
-				J1772Diagram(s),
+				PackDetail(s),
 			),
 		),
 	)
@@ -108,7 +115,7 @@ func DashView(s state.Snapshot) Node {
 			PowerRail(s),
 		),
 
-		// Left column: Speedometer + RPM, SOC + Battery icon, J1772 charging diagram, collapsible Motor & Relays
+		// Left column: Speedometer + RPM, SOC + Battery icon, overhead energy flow, X1 / relays
 		Section(Class("col-left"),
 			Div(ID("drive-cluster"), Class("card drive-card"),
 				Attr("hx-get", "/partials/drive"),
@@ -120,7 +127,9 @@ func DashView(s state.Snapshot) Node {
 				Attr("hx-trigger", "every 400ms"),
 				SOCStrip(s),
 			),
-			El("details", chargeAttrs...),
+			Div(ID("energy-card"), Class("card energy-card"),
+				EnergyCard(s),
+			),
 			Div(Class("diag-row"),
 				El("details", Class("exp-card"),
 					Summary(Class("exp-sum"),
@@ -157,29 +166,30 @@ func DashView(s state.Snapshot) Node {
 			),
 		),
 
-		// Right column: 5x6 Battery Cell Array + expandable Pack Health & Voltages
+		// Right column: J1772, 5x6 Battery Cell Array, Pack Health
 		Section(Class("col-right"),
+			El("details", Class("exp-card"), Attr("open", "open"),
+				Summary(Class("exp-sum"),
+					Div(Class("exp-sum-inner"),
+						Attr("hx-get", "/partials/charge-sum"),
+						Attr("hx-trigger", "every 500ms"),
+						ChargeSummary(s),
+					),
+				),
+				Div(Class("exp-body"),
+					Div(Class("exp-body-inner"),
+						Attr("hx-get", "/partials/charge-flow"),
+						Attr("hx-trigger", "every 500ms"),
+						J1772Diagram(s),
+					),
+				),
+			),
 			Div(ID("cells-card"), Class("card cells-card"),
 				Attr("hx-get", "/partials/cells"),
 				Attr("hx-trigger", "every 500ms"),
 				CellsCard(s),
 			),
-			El("details", Class("exp-card"), Attr("open", "open"),
-				Summary(Class("exp-sum"),
-					Div(Class("exp-sum-inner"),
-						Attr("hx-get", "/partials/pack-sum"),
-						Attr("hx-trigger", "every 500ms"),
-						PackSummary(s),
-					),
-				),
-				Div(Class("exp-body"),
-					Div(Class("exp-body-inner"),
-						Attr("hx-get", "/partials/pack-detail"),
-						Attr("hx-trigger", "every 500ms"),
-						PackDetail(s),
-					),
-				),
-			),
+			El("details", packAttrs...),
 		),
 	)
 }
@@ -204,7 +214,7 @@ func DriveCluster(s state.Snapshot) Node {
 		srcBadge = "HYPER X1"
 		srcCls = "src-pill ok"
 	default:
-		if s.GPS.Connected {
+		if !s.GPS.Stale() {
 			srcBadge = fmt.Sprintf("GPS NO FIX · %d SAT", s.GPS.Satellites)
 		}
 	}
@@ -284,7 +294,7 @@ func SOCStrip(s state.Snapshot) Node {
 	)
 }
 
-// ChargeSummary renders the collapsed header of the J1772 charging card.
+// ChargeSummary renders the summary header of the J1772 charging card.
 func ChargeSummary(s state.Snapshot) Node {
 	d := diagnoseJ1772(s)
 	extra := "TSM2500 offline"
@@ -348,26 +358,38 @@ func MotorDetail(s state.Snapshot) Node {
 // RelaysSummary renders the collapsed Orion relays & faults header.
 func RelaysSummary(s state.Snapshot) Node {
 	badge, tone := "OK", "ok"
+	meta := ""
 	if s.Orion.Stale() {
 		badge, tone = "NO DATA", "warn"
 	} else if s.Orion.FaultCount > 0 || len(s.Orion.DTCs) > 0 || (!s.Orion.PackStale() && s.Orion.MILActive()) {
 		badge, tone = "FAULT", "fault"
+		if len(s.Orion.DTCs) > 0 {
+			meta = orion.DTCLabel(s.Orion.DTCs[0])
+			if extra := len(s.Orion.DTCs) - 1; extra > 0 {
+				meta = fmt.Sprintf("%s +%d", meta, extra)
+			}
+		}
 	}
 	pills := []Node{}
 	if !s.Orion.PackStale() {
 		pills = append(pills,
-			relayPill("DIS", s.Orion.DischargeRelay()),
-			relayPill("CHG", s.Orion.ChargeRelay()),
-			relayPill("SAFE", s.Orion.ChargerSafety()),
-			relayPill("AC", s.Orion.IsChargingInput()),
+			relayPill("Discharge Enable", s.Orion.DischargeRelay()),
+			relayPill("Charge Enable", s.Orion.ChargeRelay()),
+			relayPill("Charger Safety", s.Orion.ChargerSafety()),
+			relayPill("Charge Power", s.Orion.IsChargingInput()),
 		)
 	}
+	right := []Node{}
+	if meta != "" {
+		right = append(right, Span(Class("sum-meta"), Text(meta)))
+	}
+	right = append(right, Div(Class("pill-strip summary-pills"), Group(pills)))
 	return Div(Class("sum-row"),
 		Div(Class("sum-title"),
 			Span(Class("card-label"), Text("RELAYS & FAULTS")),
 			Span(Class("badge tone-"+tone), Text(badge)),
 		),
-		Div(Class("pill-strip"), Group(pills)),
+		Div(Class("sum-right"), Group(right)),
 	)
 }
 
@@ -375,36 +397,34 @@ func RelaysSummary(s state.Snapshot) Node {
 func RelaysDetail(s state.Snapshot) Node {
 	o := s.Orion
 	pst := o.PackStale()
-	faultLine := "NO DATA"
-	if !o.Stale() {
-		if o.FaultCount == 0 && len(o.DTCs) == 0 && (pst || !o.MILActive()) {
-			faultLine = "No active faults"
-		} else if !pst && o.MILActive() && o.FaultCount == 0 {
-			faultLine = "MIL active (see Orion utility for DTCs)"
-		} else {
-			faultLine = fmt.Sprintf("Active faults: %d", o.FaultCount)
-		}
-	}
-
 	supCls := ""
 	if !o.Stale() && o.SupplyV > 0 && o.SupplyV < 11.5 {
 		supCls = "val-warn"
 	}
 
 	return Div(Class("relays-detail"),
-		Div(Class("pill-strip wrap"),
-			relayPill("DISCHARGE", !pst && o.DischargeRelay()),
-			relayPill("CHARGE", !pst && o.ChargeRelay()),
-			relayPill("CHG SAFE (T92)", !pst && o.ChargerSafety()),
-			relayPill("ALWAYS ON", !pst && o.AlwaysOn()),
-			relayPill("READY IN", !pst && o.IsReadyInput()),
-			relayPill("CHARGE IN", !pst && o.IsChargingInput()),
-			relayPill("MIL DTC", !pst && o.MILActive()),
+		relayGroup("BMS FLAGS",
+			relayPill("Always-On Power", !pst && o.AlwaysOn()),
+			relayPill("Ready Power", !pst && o.IsReadyInput()),
+			relayPill("Charge Power", !pst && o.IsChargingInput()),
+			relayPill("Charge Mode", !pst && o.ChargeMode()),
+			relayPillMIL(!pst && o.MILActive()),
 		),
+		relayGroup("RELAY STATUS",
+			relayPill("Discharge Enable", !pst && o.DischargeRelay()),
+			relayPill("Charge Enable", !pst && o.ChargeRelay()),
+			relayPill("Charger Safety", !pst && o.ChargerSafety()),
+		),
+		relayGroup("VEHICLE",
+			relayPill("K2", !pst && o.K2Closed()),
+			relayPill("K4", !pst && o.K4Closed()),
+			relayPill("T92", !pst && o.T92Closed()),
+			relayPill("K3", !pst && o.K3Closed()),
+		),
+		dtcBlock(o),
 		Div(Class("kv-grid compact"),
 			kvItem("BMS 12V", fmtUnit(o.SupplyV, "V", 1, o.Stale()), supCls),
 			kvItem("RELAY WORD", fmtHex16(o.RelayState, pst), ""),
-			kvItem("ORION DTC", faultLine, ""),
 		),
 		Form(Method("post"), Action("/api/clear-faults"), Class("clear-form"),
 			Input(Type("hidden"), Name("confirm"), Value("yes")),
@@ -412,9 +432,32 @@ func RelaysDetail(s state.Snapshot) Node {
 				Attr("onclick", "return confirm('Clear Orion fault codes via OBD2 Mode $04? Unplug CANdapter utility first.');"),
 				Text("Clear Orion Faults"),
 			),
-			Span(Class("note inline"), Text("Listen-only telemetry · unplug utility before clear")),
+			Span(Class("note inline"), Text("Unplug CANdapter utility before DTC poll or clear")),
 		),
 	)
+}
+
+func dtcBlock(o state.OrionState) Node {
+	if o.Stale() {
+		return Div(Class("dtc-list"), Div(Class("dtc-ok"), Text("NO DATA")))
+	}
+	if len(o.DTCs) > 0 {
+		items := make([]Node, 0, len(o.DTCs))
+		for _, code := range o.DTCs {
+			items = append(items, Div(Class("dtc-item"), Text(orion.DTCLabel(code))))
+		}
+		return Div(Class("dtc-list"), Group(items))
+	}
+	if !o.PackStale() && o.MILActive() {
+		msg := "MIL active · reading Orion DTCs…"
+		if o.OBD2Busy {
+			msg = "MIL active · close CANdapter utility to read DTCs"
+		} else if !o.FaultsSeenAt.IsZero() {
+			msg = "MIL active · no stored DTC"
+		}
+		return Div(Class("dtc-list"), Div(Class("dtc-item"), Text(msg)))
+	}
+	return Div(Class("dtc-list"), Div(Class("dtc-ok"), Text("No active faults")))
 }
 
 // PackSummary renders the collapsed Pack Health & Voltages summary strip.
@@ -607,7 +650,7 @@ func CANDump(frames []state.CANFrame, total uint64, hz float64, live bool) Node 
 	if !live {
 		stopCls, goCls = "btn sm can-btn-on", "btn sm"
 	}
-	body := []Node{Div(Class("sub biggish"), Text("Waiting for frames…"))}
+	body := []Node{Div(Class("can-empty"), Text("Waiting for frames…"))}
 	if len(frames) > 0 {
 		lines := make([]Node, 0, len(frames)+1)
 		lines = append(lines, Div(Class("can-line can-cols"),
@@ -678,6 +721,21 @@ func relayPill(label string, on bool) Node {
 		cls += " on"
 	}
 	return Span(Class(cls), Text(label))
+}
+
+func relayPillMIL(on bool) Node {
+	cls := "rpill"
+	if on {
+		cls += " on fault"
+	}
+	return Span(Class(cls), Text("Malfunction Indicator"))
+}
+
+func relayGroup(label string, pills ...Node) Node {
+	return Div(Class("relay-group"),
+		Div(Class("relay-group-label"), Text(label)),
+		Div(Class("pill-strip wrap"), Group(pills)),
+	)
 }
 
 func fmtUnit(v float64, unit string, decimals int, stale bool) string {

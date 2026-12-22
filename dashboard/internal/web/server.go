@@ -1,14 +1,10 @@
 package web
 
 import (
-	"bufio"
-	"fmt"
 	"log"
 	"net/http"
 	"os/exec"
 	"strconv"
-	"sync"
-	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/logger"
@@ -38,8 +34,6 @@ func New(vs *state.VehicleState, oc *orion.Clearer) *Server {
 	// Full-page SPA shell routes
 	app.Get("/", s.handleDashPage)
 	app.Get("/can", s.handleCANPage)
-	app.Get("/charge", func(c *fiber.Ctx) error { return c.Redirect("/", http.StatusFound) })
-	app.Get("/detail", func(c *fiber.Ctx) error { return c.Redirect("/", http.StatusFound) })
 
 	// HTMX SPA view swaps (swaps #app-view + OOB #nav-tabs)
 	app.Get("/views/dash", s.handleDashView)
@@ -58,13 +52,14 @@ func New(vs *state.VehicleState, oc *orion.Clearer) *Server {
 	app.Get("/partials/relays-detail", s.handleRelaysDetail)
 	app.Get("/partials/pack-sum", s.handlePackSum)
 	app.Get("/partials/pack-detail", s.handlePackDetail)
+	app.Get("/partials/energy", s.handleEnergyPartial)
 	app.Get("/partials/cells", s.handleCellsPartial)
 	app.Get("/partials/cell/:id", s.handleCellPopupPartial)
 	app.Get("/partials/can", s.handleCANPartial)
 
 	// Actions & assets
-	app.Get("/events", s.handleSSE)
 	app.Post("/api/theme", s.handleThemeToggle)
+	app.Post("/api/pack-open", s.handlePackOpen)
 	app.Post("/api/clear-faults", s.handleClearFaults)
 	app.Post("/api/desktop", s.handleDesktop)
 	app.Get("/static/htmx.min.js", s.handleHTMX)
@@ -109,9 +104,13 @@ func currentTheme(c *fiber.Ctx) string {
 	return "dark"
 }
 
+func currentPackOpen(c *fiber.Ctx) bool {
+	return c.Cookies("pack_open") == "1"
+}
+
 func (s *Server) handleDashPage(c *fiber.Ctx) error {
 	snap := s.State.Snapshot()
-	return render(c, pageShell("Dash", "dash", currentTheme(c), snap, DashView(snap)))
+	return render(c, pageShell("Dash", "dash", currentTheme(c), snap, DashView(snap, currentPackOpen(c))))
 }
 
 func (s *Server) handleCANPage(c *fiber.Ctx) error {
@@ -122,7 +121,7 @@ func (s *Server) handleCANPage(c *fiber.Ctx) error {
 
 func (s *Server) handleDashView(c *fiber.Ctx) error {
 	snap := s.State.Snapshot()
-	return render(c, NavTabs("dash", true), DashView(snap))
+	return render(c, NavTabs("dash", true), DashView(snap, currentPackOpen(c)))
 }
 
 func (s *Server) handleCANView(c *fiber.Ctx) error {
@@ -142,7 +141,8 @@ func (s *Server) handleRelaysSum(c *fiber.Ctx) error   { return render(c, Relays
 func (s *Server) handleRelaysDetail(c *fiber.Ctx) error { return render(c, RelaysDetail(s.State.Snapshot())) }
 func (s *Server) handlePackSum(c *fiber.Ctx) error     { return render(c, PackSummary(s.State.Snapshot())) }
 func (s *Server) handlePackDetail(c *fiber.Ctx) error  { return render(c, PackDetail(s.State.Snapshot())) }
-func (s *Server) handleCellsPartial(c *fiber.Ctx) error { return render(c, CellsCard(s.State.Snapshot())) }
+func (s *Server) handleEnergyPartial(c *fiber.Ctx) error { return render(c, EnergyState(s.State.Snapshot())) }
+func (s *Server) handleCellsPartial(c *fiber.Ctx) error  { return render(c, CellsCard(s.State.Snapshot())) }
 
 func (s *Server) handleCellPopupPartial(c *fiber.Ctx) error {
 	idx, err := strconv.Atoi(c.Params("id"))
@@ -172,6 +172,20 @@ func (s *Server) handleThemeToggle(c *fiber.Ctx) error {
 	return c.SendStatus(http.StatusNoContent)
 }
 
+func (s *Server) handlePackOpen(c *fiber.Ctx) error {
+	val := "0"
+	if c.FormValue("open") == "1" {
+		val = "1"
+	}
+	c.Cookie(&fiber.Cookie{
+		Name:   "pack_open",
+		Value:  val,
+		Path:   "/",
+		MaxAge: 365 * 24 * 3600,
+	})
+	return c.SendStatus(http.StatusNoContent)
+}
+
 func (s *Server) handleClearFaults(c *fiber.Ctx) error {
 	confirm := c.FormValue("confirm")
 	if confirm != "yes" {
@@ -194,42 +208,6 @@ func (s *Server) handleDesktop(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).SendString("could not leave kiosk")
 	}
 	return c.SendStatus(http.StatusNoContent)
-}
-
-var sseClientsMu sync.Mutex
-var sseClients = map[chan struct{}]struct{}{}
-
-func (s *Server) handleSSE(c *fiber.Ctx) error {
-	c.Set("Content-Type", "text/event-stream")
-	c.Set("Cache-Control", "no-cache")
-	c.Set("Connection", "keep-alive")
-
-	ch := make(chan struct{}, 1)
-	sseClientsMu.Lock()
-	sseClients[ch] = struct{}{}
-	sseClientsMu.Unlock()
-	defer func() {
-		sseClientsMu.Lock()
-		delete(sseClients, ch)
-		sseClientsMu.Unlock()
-	}()
-
-	c.Context().SetBodyStreamWriter(func(w *bufio.Writer) {
-		ticker := time.NewTicker(400 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ticker.C:
-				_, _ = fmt.Fprintf(w, "event: tick\ndata: 1\n\n")
-				if err := w.Flush(); err != nil {
-					return
-				}
-			case <-ch:
-				return
-			}
-		}
-	})
-	return nil
 }
 
 func (s *Server) handleHTMX(c *fiber.Ctx) error {

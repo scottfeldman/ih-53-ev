@@ -57,3 +57,22 @@ func TestApplyLineLowSpeedJitterClampsZero(t *testing.T) {
 		t.Fatalf("got %v want 0", got)
 	}
 }
+
+func TestConnectedWithoutPuckFallsBackToHyper(t *testing.T) {
+	vs := &state.VehicleState{}
+	now := time.Now()
+	// gpsd running with no BU-353N attached: Connected=true, no TPV received.
+	vs.UpdateGPS(func(g *state.GPSState) { g.Connected = true })
+	vs.UpdateHyper(func(h *state.HyperState) {
+		h.SpeedMPH = 34.0
+		h.SeenAt = now
+	})
+	snap := vs.Snapshot()
+	if !snap.GPS.Stale() || snap.GPS.HasFix() {
+		t.Fatalf("expected stale/no-fix GPS when no puck attached: %+v", snap.GPS)
+	}
+	mph, src, ok := snap.Speed()
+	if !ok || src != "X1" || mph != 34.0 {
+		t.Fatalf("Speed()=%v,%q,%v want 34,X1,true", mph, src, ok)
+	}
+}

@@ -2,11 +2,12 @@
 
 Go + Fiber + HTMX + Gomponents instrument panel for the Raspberry Pi 5 + PiCAN 3.
 
-Listens on `:10000`, talks **SocketCAN** `can0` at **250 kbps** (BMS-side CAN1 tap). Orion remains the TSM2500 charge master. The dash is **listen-only** for telemetry (Orion broadcasts + TSM2500 status + HyPer TPDOs). The only optional TX is **confirm-clear Orion DTCs** (OBD2 Mode `$04`).
+Listens on `:10000`, talks **SocketCAN** `can0` at **250 kbps** (BMS-side CAN1 tap). Orion remains the TSM2500 charge master. Live telemetry is **listen-only** (Orion broadcasts + TSM2500 status + HyPer TPDOs). OBD2 TX is limited to **DTC poll** (Mode `$03` / `$07`) and **confirm-clear** (Mode `$04`).
 
 ## Hardware
 
 - Pi 5 + [PiCAN 3](https://www.skpang.co.uk/collections/hats/products/pican3-can-bus-board-for-raspberry-pi-4-with-3a-smps-rtc)
+- Optional **GlobalSat BU-353N** USB GPS receiver (provisioned via `gpsd` by `install.sh`; falls back to HyPer X1 CAN speed when not installed)
 - Tap **CAN-PI-H / CAN-PI-L** on Orion CAN1 (same net as CANdapter / TSM2500), **not** the HyPer side of the BB-CANOP isolator — see [`schematic/wires.md`](../schematic/wires.md) §8.5
 - PiCAN **120 Ω jumper open** (Orion + HyPer already terminate)
 - Bitrate **250000** — ignore `500000` in the [PiCAN Python examples](https://github.com/skpang/PiCAN-Python-examples)
@@ -71,9 +72,9 @@ Program custom messages in the Orion utility (**CANBUS Settings → Edit CANBUS 
 
 Export reference: [`Orion_CANBUS.dbc`](Orion_CANBUS.dbc). All messages must be **enabled**, **Transmit**, **CAN1**, Speed **104 ms**. **Pack CCL** field length = **2** bytes. Until `0x6B4` is enabled, the J1772 diagram falls back to `0x6B0` Relay State + TSM2500 status.
 
-**Cell broadcast** (all 30 taps): Orion utility → CANBUS Settings → **Enable Battery Cell Broadcast** on CAN1, ID **`0x36`** (matches `canmap.yaml`). Each frame is one tap: ID, instant V, IR + shunt bit, open V, checksum. The Detail page shows a **5×6** grid (modules × taps).
+**Cell broadcast** (all 30 taps): Orion utility → CANBUS Settings → **Enable Battery Cell Broadcast** on CAN1, ID **`0x36`** (matches `canmap.yaml`). Each frame is one tap: ID, instant V, IR + shunt bit, open V, checksum. The main screen shows a **5×6** grid (modules × taps).
 
-Pack SOC uses the utility default (0.5% counts). The dash does **not** poll `0x7E3` / `0x7EB`; those stay free for the CANdapter utility.
+Pack SOC uses the utility default (0.5% counts). Live pack / cell / J1772 values stay on the custom broadcasts. The dash **does** poll OBD2 Mode `$03` / `$07` about once a second so the Relays & Faults panel can show official DTC text such as **P0ACA · Charge Interlock Fault**. Unplug the CANdapter utility while the dash is polling; only one OBD2 client can talk to `0x7E3` at a time. If the dash sees another tool request `0x7E3` / `0x7DF`, it pauses polling for 2 s.
 
 ## HyPer X1 TPDOs
 
@@ -91,12 +92,13 @@ Listen-only status `0x18EBF340` (BMS J1939 SA `0xF3`). Never transmits `0x18E540
 | Read charger / X1 | No TX | Status / TPDOs |
 | Set charge V/A | **Never** | Orion owns TSM2500 |
 | Drive / throttle | **Never** | Analog throttle |
+| Read Orion DTCs | Poll TX | Mode `$03` stored + `$07` pending, ~1 Hz |
 | Clear Orion DTCs | Optional TX | Mode `$04` once; unplug utility first |
 
-Normal operation is **read-only**. Clear-faults is the only command worth keeping on the dash.
+Normal driving telemetry is **read-only**. DTC poll/clear are the only OBD2 commands on the dash.
 
 ## Safety
 
 - Stale sources show **NO DATA**, not the last good value
 - Fault clear is POST + browser confirm + `confirm=yes`
-- CANdapter and Pi share CAN1; OBD2 conflict only if you clear faults while the utility is live
+- CANdapter and Pi share CAN1; OBD2 conflict if the utility is live while the dash polls or clears DTCs

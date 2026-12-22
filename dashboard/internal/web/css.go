@@ -280,7 +280,9 @@ html, body {
   gap: 10px; flex-wrap: wrap;
 }
 .sum-title { display: flex; align-items: center; gap: 10px; }
+.sum-right { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .sum-meta { font-size: 0.92rem; font-weight: 700; color: var(--muted); }
+.exp-card[open] .summary-pills { display: none; }
 
 .badge {
   padding: 3px 10px; border-radius: 999px;
@@ -339,13 +341,26 @@ html, body {
 
 .pill-strip { display: flex; gap: 6px; align-items: center; }
 .pill-strip.wrap { flex-wrap: wrap; }
+.relay-group { margin-bottom: 12px; }
+.relay-group-label {
+  color: var(--muted); font-size: 0.72rem; font-weight: 800;
+  letter-spacing: 0.08em; margin-bottom: 6px;
+}
 .rpill {
   padding: 3px 8px; border-radius: 7px;
-  font-size: 0.72rem; font-weight: 800; letter-spacing: 0.05em;
+  font-size: 0.72rem; font-weight: 800; letter-spacing: 0.02em;
   background: var(--surface); color: var(--muted);
   border: 1px solid var(--border);
 }
 .rpill.on { background: var(--tint-ok); border-color: var(--accent); color: var(--accent); }
+.rpill.on.fault { background: var(--tint-fault); border-color: var(--fault); color: var(--fault); }
+.dtc-list { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.dtc-item {
+  padding: 8px 12px; border-radius: 10px;
+  background: var(--tint-fault); color: var(--text);
+  font-size: 0.95rem; font-weight: 700;
+}
+.dtc-ok { color: var(--muted); font-size: 0.92rem; font-weight: 700; padding: 4px 0; }
 
 .clear-form { display: flex; align-items: center; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
 .btn {
@@ -358,9 +373,75 @@ html, body {
 .note { color: var(--muted); font-size: 0.86rem; margin: 12px 0 0; }
 .note.inline { margin: 0; }
 
+/* Overhead energy-flow diagram */
+.energy-card { padding: 14px 16px 10px; }
+.energy-inner { display: flex; flex-direction: column; gap: 4px; }
+.energy-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px;
+}
+.energy-head-r { display: flex; align-items: center; gap: 10px; }
+.energy-svg { width: 100%; height: auto; display: block; max-height: 248px; }
+.ef-end {
+  fill: var(--muted); font-size: 10px; font-weight: 800;
+  letter-spacing: 0.12em; text-anchor: middle;
+}
+.ef-front { text-anchor: start; }
+.ef-rear { text-anchor: end; }
+.ef-rail {
+  fill: none; stroke: var(--track); stroke-width: 6;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.ef-flow {
+  fill: none; stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 9 11; opacity: 0;
+}
+.ef-comp rect {
+  fill: var(--card); stroke: var(--border-hi); stroke-width: 1.6;
+}
+.ef-title {
+  fill: var(--text); font-size: 11px; font-weight: 800;
+  text-anchor: middle; letter-spacing: 0.04em;
+}
+.ef-sub {
+  fill: var(--muted); font-size: 9px; font-weight: 700;
+  text-anchor: middle;
+}
+.energy-card:has(.mode-drive) .ef-flow.ef-drive,
+.energy-card:has(.mode-regen) .ef-flow.ef-regen,
+.energy-card:has(.mode-charge) .ef-flow.ef-ac,
+.energy-card:has(.mode-charge) .ef-flow.ef-chg,
+.energy-card:has(.dcdc-on) .ef-flow.ef-lv {
+  opacity: 1;
+  animation: ef-flow 0.7s linear infinite;
+}
+.energy-card:has(.mode-drive) .ef-flow.ef-drive { stroke: var(--pwr-dis); }
+.energy-card:has(.mode-regen) .ef-flow.ef-regen,
+.energy-card:has(.mode-charge) .ef-flow.ef-ac,
+.energy-card:has(.mode-charge) .ef-flow.ef-chg { stroke: var(--pwr-chg); }
+.energy-card:has(.x1-off) .ef-motor rect { stroke: var(--border); }
+.energy-card:has(.x1-off) .ef-motor .ef-title,
+.energy-card:has(.x1-off) .ef-motor .ef-sub { fill: var(--muted); }
+.energy-card:has(.dcdc-on) .ef-flow.ef-lv { stroke: var(--warn); }
+.energy-card:has(.mode-drive) .ef-motor rect,
+.energy-card:has(.mode-drive) .ef-pack rect { stroke: var(--pwr-dis); }
+.energy-card:has(.mode-regen) .ef-motor rect,
+.energy-card:has(.mode-regen) .ef-pack rect,
+.energy-card:has(.mode-charge) .ef-j1772 rect,
+.energy-card:has(.mode-charge) .ef-chg-box rect,
+.energy-card:has(.mode-charge) .ef-pack rect { stroke: var(--pwr-chg); }
+.energy-card:has(.dcdc-on) .ef-dcdc rect,
+.energy-card:has(.dcdc-on) .ef-12v rect { stroke: var(--warn); }
+.energy-card:has(.moving) .ef-wheel.rear {
+  animation: ef-spin 0.55s linear infinite;
+  transform-box: fill-box; transform-origin: center;
+}
+@keyframes ef-flow { to { stroke-dashoffset: -20; } }
+@keyframes ef-spin { to { transform: rotate(360deg); } }
+
 /* 5x6 Battery Cell Array */
-.cells-card { flex: 1; display: flex; flex-direction: column; }
-.cells-inner { flex: 1; display: flex; flex-direction: column; }
+.cells-card { display: flex; flex-direction: column; }
+.cells-inner { display: flex; flex-direction: column; }
 .cells-head {
   display: flex; align-items: center; justify-content: space-between;
   gap: 12px; flex-wrap: wrap; margin-bottom: 14px;
@@ -369,12 +450,10 @@ html, body {
 .cells-summary { font-size: 1.12rem; font-weight: 700; color: var(--text); }
 .cell-empty { margin-top: 16px; color: var(--warn); font-size: 1rem; font-weight: 600; }
 .cell-grid {
-  flex: 1;
-  display: flex; flex-direction: column; justify-content: space-between;
-  gap: 10px;
+  display: flex; flex-direction: column;
+  gap: 8px;
 }
 .cell-row {
-  flex: 1;
   display: grid;
   grid-template-columns: 44px repeat(6, minmax(0, 1fr)) 54px;
   gap: 8px; align-items: stretch;
@@ -384,7 +463,7 @@ html, body {
   font-weight: 800; color: var(--muted); font-size: 0.95rem;
 }
 .cell {
-  min-height: 62px; border-radius: 12px;
+  height: 4em; border-radius: 12px;
   display: flex; align-items: center; justify-content: center;
   font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums;
   background: var(--cell-bg); color: var(--text);
@@ -445,7 +524,7 @@ html, body {
 }
 .can-line.can-cols { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; }
 .can-dec { color: var(--can-dec); }
-.sub.biggish { color: var(--muted); font-size: 1.15rem; margin-top: 14px; }
+.can-empty { color: var(--muted); font-size: 1.15rem; margin-top: 14px; }
 
 /* Responsive fallback for smaller dev windows */
 @media (max-width: 1180px) {
