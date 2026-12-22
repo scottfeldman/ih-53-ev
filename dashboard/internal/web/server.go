@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"os/exec"
+	"strconv"
 	"sync"
 	"time"
 
@@ -33,19 +34,41 @@ func New(vs *state.VehicleState, oc *orion.Clearer) *Server {
 	app.Use(logger.New(logger.Config{
 		Format: "${time} ${status} ${method} ${path} ${latency}\n",
 	}))
-	app.Get("/", s.handleDrive)
-	app.Get("/charge", s.handleCharge)
-	app.Get("/detail", s.handleDetail)
-	app.Get("/can", s.handleCAN)
-	app.Get("/partials/banner", s.handleBanner)
-	app.Get("/partials/gauges", s.handleGauges)
-	app.Get("/partials/charge", s.handleChargePartial)
-	app.Get("/partials/detail", s.handleDetailPartial)
+
+	// Full-page SPA shell routes
+	app.Get("/", s.handleDashPage)
+	app.Get("/can", s.handleCANPage)
+	app.Get("/charge", func(c *fiber.Ctx) error { return c.Redirect("/", http.StatusFound) })
+	app.Get("/detail", func(c *fiber.Ctx) error { return c.Redirect("/", http.StatusFound) })
+
+	// HTMX SPA view swaps (swaps #app-view + OOB #nav-tabs)
+	app.Get("/views/dash", s.handleDashView)
+	app.Get("/views/can", s.handleCANView)
+
+	// Targeted HTMX polling partials
+	app.Get("/partials/topbar", s.handleTopbar)
+	app.Get("/partials/power-rail", s.handlePowerRail)
+	app.Get("/partials/drive", s.handleDrivePartial)
+	app.Get("/partials/soc", s.handleSOCPartial)
+	app.Get("/partials/charge-sum", s.handleChargeSum)
+	app.Get("/partials/charge-flow", s.handleChargeFlow)
+	app.Get("/partials/motor-sum", s.handleMotorSum)
+	app.Get("/partials/motor-detail", s.handleMotorDetail)
+	app.Get("/partials/relays-sum", s.handleRelaysSum)
+	app.Get("/partials/relays-detail", s.handleRelaysDetail)
+	app.Get("/partials/pack-sum", s.handlePackSum)
+	app.Get("/partials/pack-detail", s.handlePackDetail)
+	app.Get("/partials/cells", s.handleCellsPartial)
+	app.Get("/partials/cell/:id", s.handleCellPopupPartial)
 	app.Get("/partials/can", s.handleCANPartial)
+
+	// Actions & assets
 	app.Get("/events", s.handleSSE)
+	app.Post("/api/theme", s.handleThemeToggle)
 	app.Post("/api/clear-faults", s.handleClearFaults)
 	app.Post("/api/desktop", s.handleDesktop)
 	app.Get("/static/htmx.min.js", s.handleHTMX)
+
 	s.app = app
 	return s
 }
@@ -58,15 +81,18 @@ func (s *Server) Shutdown() error {
 	return s.app.Shutdown()
 }
 
-func render(c *fiber.Ctx, n Node) error {
+func render(c *fiber.Ctx, nodes ...Node) error {
 	c.Set("Content-Type", "text/html; charset=utf-8")
-	var b []byte
 	w := &byteWriter{}
-	if err := n.Render(w); err != nil {
-		return err
+	for _, n := range nodes {
+		if n == nil {
+			continue
+		}
+		if err := n.Render(w); err != nil {
+			return err
+		}
 	}
-	b = w.b
-	return c.Send(b)
+	return c.Send(w.b)
 }
 
 type byteWriter struct{ b []byte }
@@ -76,63 +102,74 @@ func (w *byteWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (s *Server) handleDrive(c *fiber.Ctx) error {
-	return render(c, pageShell("Drive", "drive",
-		Div(ID("banner"), Attr("hx-get", "/partials/banner"), Attr("hx-trigger", "load, every 400ms, sse:tick from:#sse"),
-			Banner(s.State.Snapshot()),
-		),
-		Div(ID("gauges"), Attr("hx-get", "/partials/gauges"), Attr("hx-trigger", "load, every 400ms, sse:tick from:#sse"),
-			DriveGauges(s.State.Snapshot()),
-		),
-	))
+func currentTheme(c *fiber.Ctx) string {
+	if c.Cookies("theme") == "light" {
+		return "light"
+	}
+	return "dark"
 }
 
-func (s *Server) handleCharge(c *fiber.Ctx) error {
-	return render(c, pageShell("Charge", "charge",
-		Div(ID("banner"), Attr("hx-get", "/partials/banner"), Attr("hx-trigger", "load, every 400ms"),
-			Banner(s.State.Snapshot()),
-		),
-		Div(ID("gauges"), Attr("hx-get", "/partials/charge"), Attr("hx-trigger", "load, every 400ms"),
-			ChargePanel(s.State.Snapshot()),
-		),
-	))
+func (s *Server) handleDashPage(c *fiber.Ctx) error {
+	snap := s.State.Snapshot()
+	return render(c, pageShell("Dash", "dash", currentTheme(c), snap, DashView(snap)))
 }
 
-func (s *Server) handleDetail(c *fiber.Ctx) error {
-	return render(c, pageShell("Detail", "detail",
-		Div(ID("banner"), Attr("hx-get", "/partials/banner"), Attr("hx-trigger", "load, every 400ms"),
-			Banner(s.State.Snapshot()),
-		),
-		Div(ID("gauges"), Attr("hx-get", "/partials/detail"), Attr("hx-trigger", "load, every 500ms"),
-			DetailPanel(s.State.Snapshot()),
-		),
-		cellPopup(),
-	))
-}
-
-func (s *Server) handleBanner(c *fiber.Ctx) error {
-	return render(c, Banner(s.State.Snapshot()))
-}
-func (s *Server) handleGauges(c *fiber.Ctx) error {
-	return render(c, DriveGauges(s.State.Snapshot()))
-}
-func (s *Server) handleChargePartial(c *fiber.Ctx) error {
-	return render(c, ChargePanel(s.State.Snapshot()))
-}
-func (s *Server) handleDetailPartial(c *fiber.Ctx) error {
-	return render(c, DetailPanel(s.State.Snapshot()))
-}
-
-func (s *Server) handleCAN(c *fiber.Ctx) error {
+func (s *Server) handleCANPage(c *fiber.Ctx) error {
+	snap := s.State.Snapshot()
 	frames, total, hz := s.State.CANDump()
-	return render(c, pageShell("CAN", "can",
-		CANDump(frames, total, hz, true),
-	))
+	return render(c, pageShell("CAN", "can", currentTheme(c), snap, CANDump(frames, total, hz, true)))
+}
+
+func (s *Server) handleDashView(c *fiber.Ctx) error {
+	snap := s.State.Snapshot()
+	return render(c, NavTabs("dash", true), DashView(snap))
+}
+
+func (s *Server) handleCANView(c *fiber.Ctx) error {
+	frames, total, hz := s.State.CANDump()
+	return render(c, NavTabs("can", true), CANDump(frames, total, hz, true))
+}
+
+func (s *Server) handleTopbar(c *fiber.Ctx) error      { return render(c, TopbarStatus(s.State.Snapshot())) }
+func (s *Server) handlePowerRail(c *fiber.Ctx) error   { return render(c, PowerRail(s.State.Snapshot())) }
+func (s *Server) handleDrivePartial(c *fiber.Ctx) error { return render(c, DriveCluster(s.State.Snapshot())) }
+func (s *Server) handleSOCPartial(c *fiber.Ctx) error  { return render(c, SOCStrip(s.State.Snapshot())) }
+func (s *Server) handleChargeSum(c *fiber.Ctx) error   { return render(c, ChargeSummary(s.State.Snapshot())) }
+func (s *Server) handleChargeFlow(c *fiber.Ctx) error  { return render(c, J1772Diagram(s.State.Snapshot())) }
+func (s *Server) handleMotorSum(c *fiber.Ctx) error    { return render(c, MotorSummary(s.State.Snapshot())) }
+func (s *Server) handleMotorDetail(c *fiber.Ctx) error { return render(c, MotorDetail(s.State.Snapshot())) }
+func (s *Server) handleRelaysSum(c *fiber.Ctx) error   { return render(c, RelaysSummary(s.State.Snapshot())) }
+func (s *Server) handleRelaysDetail(c *fiber.Ctx) error { return render(c, RelaysDetail(s.State.Snapshot())) }
+func (s *Server) handlePackSum(c *fiber.Ctx) error     { return render(c, PackSummary(s.State.Snapshot())) }
+func (s *Server) handlePackDetail(c *fiber.Ctx) error  { return render(c, PackDetail(s.State.Snapshot())) }
+func (s *Server) handleCellsPartial(c *fiber.Ctx) error { return render(c, CellsCard(s.State.Snapshot())) }
+
+func (s *Server) handleCellPopupPartial(c *fiber.Ctx) error {
+	idx, err := strconv.Atoi(c.Params("id"))
+	if err != nil || idx < 0 || idx >= 120 {
+		return c.Status(http.StatusBadRequest).SendString("invalid cell id")
+	}
+	return render(c, CellPopupCard(s.State.Snapshot(), idx))
 }
 
 func (s *Server) handleCANPartial(c *fiber.Ctx) error {
 	frames, total, hz := s.State.CANDump()
 	return render(c, CANDump(frames, total, hz, c.Query("live") != "0"))
+}
+
+func (s *Server) handleThemeToggle(c *fiber.Ctx) error {
+	next := "light"
+	if currentTheme(c) == "light" {
+		next = "dark"
+	}
+	c.Cookie(&fiber.Cookie{
+		Name:   "theme",
+		Value:  next,
+		Path:   "/",
+		MaxAge: 365 * 24 * 3600,
+	})
+	c.Set("HX-Refresh", "true")
+	return c.SendStatus(http.StatusNoContent)
 }
 
 func (s *Server) handleClearFaults(c *fiber.Ctx) error {
@@ -143,7 +180,7 @@ func (s *Server) handleClearFaults(c *fiber.Ctx) error {
 	if s.Orion != nil {
 		s.Orion.RequestClearFaults()
 	}
-	return c.Redirect("/detail", http.StatusSeeOther)
+	return c.Redirect("/", http.StatusSeeOther)
 }
 
 func (s *Server) handleDesktop(c *fiber.Ctx) error {
@@ -200,139 +237,94 @@ func (s *Server) handleHTMX(c *fiber.Ctx) error {
 	return c.SendString(htmxMinJS)
 }
 
-func cellPopup() Node {
-	return Div(ID("cell-pop"), Class("cell-pop"), Attr("hidden", "hidden"),
-		Div(Class("cell-pop-card"),
-			Button(Type("button"), Class("cell-pop-x"), Attr("data-close", "1"), Attr("aria-label", "Close"), Text("×")),
-			Div(Class("label"), ID("cell-pop-title"), Text("Cell")),
-			Div(Class("big"), ID("cell-pop-v"), Text("—")),
-			Div(Class("line"), ID("cell-pop-ocv"), Text("Open: —")),
-			Div(Class("line"), ID("cell-pop-sag"), Text("Sag: —")),
-			Div(Class("line"), ID("cell-pop-ir"), Text("IR: —")),
-			Div(Class("line"), ID("cell-pop-bal"), Text("Balance: —")),
-		),
-	)
-}
-
-const cellPopupJS = `
+// Minimal glue solely for positioning the HTMX-loaded #cell-pop next to the tapped cell
+// and dismissing it on ×, Escape, or any outside click.
+const cellPopupGlueJS = `
 (function () {
-  var selected = null;
+  var anchorRect = null;
   function pop() { return document.getElementById("cell-pop"); }
-  function setText(id, text) {
-    var el = document.getElementById(id);
-    if (el) el.textContent = text;
-  }
-  function fill(el) {
-    if (!el) return;
-    var id = el.getAttribute("data-id");
-    var mod = el.getAttribute("data-mod");
-    var tap = el.getAttribute("data-tap");
-    setText("cell-pop-title", "Cell " + id + "  ·  M" + mod + " tap " + tap);
-    if (el.getAttribute("data-stale") === "1") {
-      setText("cell-pop-v", "NO DATA");
-      setText("cell-pop-ocv", "Open: —");
-      setText("cell-pop-sag", "Sag: —");
-      setText("cell-pop-ir", "IR: —");
-      setText("cell-pop-bal", "Balance: —");
-      return;
-    }
-    var v = parseFloat(el.getAttribute("data-v"));
-    var ocv = parseFloat(el.getAttribute("data-ocv"));
-    var ir = parseFloat(el.getAttribute("data-ir"));
-    var bal = el.getAttribute("data-bal") === "1";
-    setText("cell-pop-v", v.toFixed(3) + " V");
-    setText("cell-pop-ocv", "Open: " + ocv.toFixed(3) + " V");
-    setText("cell-pop-sag", "Sag: " + ((ocv - v) * 1000).toFixed(1) + " mV");
-    setText("cell-pop-ir", "IR: " + ir.toFixed(2) + " mΩ");
-    setText("cell-pop-bal", "Balance: " + (bal ? "YES" : "no"));
-  }
-  function place(el) {
+  function closePop() {
+    anchorRect = null;
     var p = pop();
-    if (!p || !el) return;
-    var r = el.getBoundingClientRect();
+    if (p) { p.hidden = true; p.innerHTML = ""; }
+  }
+  function place(r) {
+    var p = pop();
+    if (!p || !r) return;
     p.hidden = false;
-    var w = p.offsetWidth;
-    var h = p.offsetHeight;
-    var left = r.right + 8;
-    var top = r.top;
-    if (left + w > window.innerWidth - 8) left = r.left - w - 8;
+    var left = r.right + 8, top = r.top;
+    if (left + p.offsetWidth > window.innerWidth - 8) left = r.left - p.offsetWidth - 8;
     if (left < 8) left = 8;
-    if (top + h > window.innerHeight - 8) top = window.innerHeight - h - 8;
+    if (top + p.offsetHeight > window.innerHeight - 8) top = window.innerHeight - p.offsetHeight - 8;
     if (top < 8) top = 8;
     p.style.left = left + "px";
     p.style.top = top + "px";
   }
-  function openCell(el) {
-    selected = el.getAttribute("data-id");
-    fill(el);
-    place(el);
-  }
-  function closePop() {
-    selected = null;
-    var p = pop();
-    if (p) p.hidden = true;
-  }
   document.addEventListener("click", function (e) {
-    if (e.target.closest("#cell-pop [data-close]")) {
-      closePop();
-      return;
-    }
+    if (e.target.closest("#cell-pop [data-close]")) { closePop(); return; }
     if (e.target.closest("#cell-pop")) return;
     var cell = e.target.closest(".cell[data-id]");
-    if (cell) {
-      openCell(cell);
-      return;
-    }
+    if (cell) { anchorRect = cell.getBoundingClientRect(); return; }
     closePop();
   });
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape") closePop();
   });
-  document.body.addEventListener("htmx:afterSwap", function () {
-    if (selected == null) return;
-    var el = document.querySelector('.cell[data-id="' + selected + '"]');
-    if (el) fill(el);
+  document.body.addEventListener("htmx:afterSwap", function (e) {
+    if (e.detail.target && e.detail.target.id === "cell-pop" && anchorRect) place(anchorRect);
   });
 })();
 `
 
-func pageShell(title, active string, body ...Node) Node {
-	nav := func(href, label, key string) Node {
-		cls := "nav"
-		if key == active {
-			cls = "nav active"
-		}
-		return A(Href(href), Class(cls), Text(label))
+func pageShell(title, active, theme string, snap state.Snapshot, view Node) Node {
+	dark := theme != "light"
+	themeLabel := "Switch to light mode"
+	if !dark {
+		themeLabel = "Switch to dark mode"
 	}
 	return HTML(
 		Lang("en"),
+		Attr("data-theme", theme),
 		Head(
 			Meta(Charset("utf-8")),
 			Meta(Name("viewport"), Content("width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no")),
 			TitleEl(Text("IH-53 · "+title)),
 			StyleEl(Type("text/css"), Raw(css)),
 			Script(Src("/static/htmx.min.js"), Defer()),
-			Script(Raw(cellPopupJS)),
 		),
 		Body(
-			Div(ID("sse"), Attr("hx-ext", "sse"), Attr("sse-connect", "/events"), Style("display:none")),
-			Header(
-				Class("top"),
-				H1(Text("IH-53 EV")),
-				Nav(
-					nav("/", "Drive", "drive"),
-					nav("/charge", "Charge", "charge"),
-					nav("/detail", "Detail", "detail"),
-					nav("/can", "CAN", "can"),
+			Header(Class("top"),
+				Div(Class("top-left"),
+					H1(Class("brand"), Text("IH-53 EV")),
+					Div(ID("topbar-status"),
+						Attr("hx-get", "/partials/topbar"),
+						Attr("hx-trigger", "every 500ms"),
+						TopbarStatus(snap),
+					),
+				),
+				Div(Class("top-right"),
+					NavTabs(active, false),
 					Form(Method("post"), Action("/api/desktop"), Class("desktop-form"),
 						Input(Type("hidden"), Name("confirm"), Value("yes")),
-						Button(Type("submit"), Class("nav desktop"), Text("Desktop"),
+						Button(Type("submit"), Class("btn-ghost"), Text("Desktop"),
 							Attr("onclick", "return confirm('Show the desktop? Open IH-53 EV Dashboard from the menu to return.');"),
 						),
 					),
+					Button(
+						Type("button"),
+						ID("theme-toggle"),
+						Class("theme-btn"),
+						Title(themeLabel),
+						Attr("aria-label", themeLabel),
+						Attr("hx-post", "/api/theme"),
+						Attr("hx-swap", "none"),
+						ThemeIconSVG(dark),
+					),
 				),
 			),
-			Main(Class("content"), Group(body)),
+			Main(ID("app-view"), Class("app-view"), view),
+			Div(ID("cell-pop"), Class("cell-pop"), Attr("hidden", "hidden")),
+			Script(Raw(cellPopupGlueJS)),
 		),
 	)
 }

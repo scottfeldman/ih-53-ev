@@ -12,6 +12,7 @@ import (
 
 	"github.com/sfeldma/ih-53-ev/dashboard/internal/canbus"
 	"github.com/sfeldma/ih-53-ev/dashboard/internal/canmap"
+	"github.com/sfeldma/ih-53-ev/dashboard/internal/gps"
 	"github.com/sfeldma/ih-53-ev/dashboard/internal/hyper"
 	"github.com/sfeldma/ih-53-ev/dashboard/internal/orion"
 	"github.com/sfeldma/ih-53-ev/dashboard/internal/pipeline"
@@ -24,6 +25,7 @@ func main() {
 	listen := flag.String("listen", ":10000", "HTTP listen address")
 	demo := flag.Bool("demo", false, "Synthetic telemetry; no CAN (Mac/dev UI)")
 	canmapPath := flag.String("canmap", "", "Path to canmap.yaml (default: beside binary or ./canmap.yaml)")
+	gpsdAddr := flag.String("gpsd", "127.0.0.1:2947", "Optional gpsd TCP address for GPS speedometer (empty disables)")
 	logAll := flag.Bool("log-can", false, "Log every received CAN frame")
 	flag.Parse()
 
@@ -80,6 +82,10 @@ func main() {
 		}
 		go demux.Run(ctx)
 		log.Printf("can %s @ 250 kbps: Orion broadcasts listen-only (J1939 SA 0x%02X); clear-DTC is sole TX", *iface, cm.Orion.J1939SA)
+		if *gpsdAddr != "" {
+			gc := &gps.Client{Addr: *gpsdAddr, State: vs}
+			go gc.Run(ctx)
+		}
 	}
 
 	srv := web.New(vs, clearer)

@@ -24,6 +24,8 @@ func decodeCAN(f state.CANFrame) string {
 		return decode6B2Health(data)
 	case 0x6B3:
 		return decode6B3Voltages(data)
+	case 0x6B4:
+		return decode6B4J1772(data)
 	case 0x36:
 		return decodeCell(0x36, data)
 	case 0x76:
@@ -50,7 +52,14 @@ func decode6B0Pack(data []byte) string {
 	a := float64(int16(binary.BigEndian.Uint16(data[0:2]))) * 0.1
 	v := float64(binary.BigEndian.Uint16(data[2:4])) * 0.1
 	soc := float64(data[4]) * 0.5
-	return fmt.Sprintf("pack  %.1f A  %.1f V  SOC %.0f%%", a, v, soc)
+	base := fmt.Sprintf("pack  %.1f A  %.1f V  SOC %.0f%%", a, v, soc)
+	if len(data) >= 7 {
+		rel := binary.BigEndian.Uint16(data[5:7])
+		if rel != 0 {
+			return fmt.Sprintf("%s  rel 0x%04X", base, rel)
+		}
+	}
+	return base
 }
 
 func decode6B1Limits(data []byte) string {
@@ -85,6 +94,22 @@ func decode6B3Voltages(data []byte) string {
 	rOhm := float64(binary.BigEndian.Uint16(data[4:6])) * 0.001
 	sup := float64(data[6]) * 0.1
 	return fmt.Sprintf("open %.1f V  sum %.2f V  R %.3f Ω  12V %.1f V", openV, sumV, rOhm, sup)
+}
+
+func decode6B4J1772(data []byte) string {
+	if len(data) < 7 {
+		return ""
+	}
+	st := data[0]
+	names := []string{"err", "disc", "abort", "ready", "charging"}
+	stName := fmt.Sprintf("state %d", st)
+	if int(st) < len(names) {
+		stName = fmt.Sprintf("S%d %s", st, names[st])
+	}
+	acA := binary.BigEndian.Uint16(data[1:3])
+	acW := binary.BigEndian.Uint16(data[3:5])
+	acV := float64(binary.BigEndian.Uint16(data[5:7])) * 0.1
+	return fmt.Sprintf("J1772  %s  %d A  %d W  %.1f V", stName, acA, acW, acV)
 }
 
 func decodeCell(id uint32, data []byte) string {

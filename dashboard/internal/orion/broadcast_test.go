@@ -39,6 +39,7 @@ func TestBroadcastDrive(t *testing.T) {
 	binary.BigEndian.PutUint16(data[0:2], uint16(int16(420)))
 	binary.BigEndian.PutUint16(data[2:4], 1184)
 	data[4] = 146 // 73% at 0.5%/bit
+	binary.BigEndian.PutUint16(data[5:7], 0x01B7)
 
 	if !d.Apply(vs, canbus.Frame{ID: 0x6B0, Data: data}) {
 		t.Fatal("apply")
@@ -53,8 +54,43 @@ func TestBroadcastDrive(t *testing.T) {
 	if o.PackA != 42 {
 		t.Errorf("A=%v", o.PackA)
 	}
+	if o.RelayState != 0x01B7 {
+		t.Errorf("RelayState=0x%04X", o.RelayState)
+	}
+	if !o.DischargeRelay() || !o.ChargeRelay() || !o.ChargerSafety() || !o.AlwaysOn() || !o.IsChargingInput() || o.MILActive() {
+		t.Errorf("relay bit helpers wrong for 0x%04X", o.RelayState)
+	}
 	if o.PackSeenAt.IsZero() {
 		t.Error("PackSeenAt not set")
+	}
+}
+
+func TestBroadcastJ1772(t *testing.T) {
+	d := NewDecoder(testBroadcastMap(t))
+	vs := &state.VehicleState{}
+	data := make([]byte, 8)
+	data[0] = 4 // Charging
+	binary.BigEndian.PutUint16(data[1:3], 32)
+	binary.BigEndian.PutUint16(data[3:5], 7680)
+	binary.BigEndian.PutUint16(data[5:7], 2400) // 240.0 V
+	if !d.Apply(vs, canbus.Frame{ID: 0x6B4, Data: data}) {
+		t.Fatal("6B4")
+	}
+	o := vs.Snapshot().Orion
+	if o.J1772Stale() {
+		t.Error("J1772 should be fresh")
+	}
+	if o.J1772PlugState != 4 {
+		t.Errorf("plug=%d", o.J1772PlugState)
+	}
+	if o.J1772ACLimitA != 32 {
+		t.Errorf("acA=%v", o.J1772ACLimitA)
+	}
+	if o.J1772ACPowerW != 7680 {
+		t.Errorf("acW=%v", o.J1772ACPowerW)
+	}
+	if o.J1772ACV < 239.9 || o.J1772ACV > 240.1 {
+		t.Errorf("acV=%v", o.J1772ACV)
 	}
 }
 

@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"math"
 	"time"
 
 	. "github.com/maragudk/gomponents"
@@ -10,186 +11,474 @@ import (
 	"github.com/sfeldma/ih-53-ev/dashboard/internal/state"
 )
 
-func Banner(s state.Snapshot) Node {
-	var parts []Node
-	if s.AnyFault() {
-		parts = append(parts, Div(Class("banner fault"), Text("FAULT — check Detail")))
+// NavTabs renders the SPA tab switcher (also used OOB on /views/* swaps).
+func NavTabs(active string, oob bool) Node {
+	tab := func(viewURL, pushURL, label, key string) Node {
+		cls := "tab"
+		if key == active {
+			cls = "tab active"
+		}
+		return Button(
+			Type("button"),
+			Class(cls),
+			Attr("hx-get", viewURL),
+			Attr("hx-target", "#app-view"),
+			Attr("hx-swap", "innerHTML"),
+			Attr("hx-push-url", pushURL),
+			Text(label),
+		)
 	}
-	if s.IsCharging() {
-		parts = append(parts, Div(Class("banner charge"), Text("CHARGING")))
+	attrs := []Node{ID("nav-tabs"), Class("nav-tabs")}
+	if oob {
+		attrs = append(attrs, Attr("hx-swap-oob", "true"))
 	}
-	if s.Orion.Stale() {
-		parts = append(parts, Div(Class("banner warn"), Text("BMS NO DATA")))
-	}
-	if s.Hyper.Stale() {
-		parts = append(parts, Div(Class("banner warn"), Text("X1 NO DATA")))
-	}
-	if !s.Orion.Stale() && !s.AnyFault() && !s.IsCharging() {
-		parts = append(parts, Div(Class("banner ok"), Text("READY")))
-	}
-	if len(parts) == 0 {
-		parts = append(parts, Div(Class("banner ok"), Text("OK")))
-	}
-	return Div(Class("banners"), Group(parts))
+	attrs = append(attrs,
+		tab("/views/dash", "/", "Dash", "dash"),
+		tab("/views/can", "/can", "CAN", "can"),
+	)
+	return Div(attrs...)
 }
 
-func DriveGauges(s state.Snapshot) Node {
-	return Div(Class("gauges"),
-		socCard(s),
-		Div(Class("row"),
-			metric("Pack", fmtPower(s), fmtVolt(s.Orion.PackV, s.Orion.PackStale()), fmtAmp(s.Orion.PackA, s.Orion.PackStale())),
-			metric("Limits",
-				fmtVal("DCL", s.Orion.DCL, "A", s.Orion.Stale()),
-				fmtVal("CCL", s.Orion.CCL, "A", s.Orion.Stale()),
-				fmtTempRange(s),
+// TopbarStatus renders the live status pill, bus dots, and 12V low warning in the top bar.
+func TopbarStatus(s state.Snapshot) Node {
+	pillText, pillCls := "READY", "status-pill ok"
+	switch {
+	case s.AnyFault():
+		pillText, pillCls = "FAULT", "status-pill fault"
+	case s.Orion.Stale():
+		pillText, pillCls = "BMS NO DATA", "status-pill warn"
+	case s.IsCharging():
+		pillText, pillCls = "CHARGING", "status-pill charge"
+	}
+
+	dot := func(name string, ok bool, warnOnly bool) Node {
+		cls := "dot bad"
+		if ok {
+			cls = "dot ok"
+		} else if warnOnly {
+			cls = "dot idle"
+		}
+		return Span(Class("bus-chip"), Span(Class(cls)), Text(name))
+	}
+
+	parts := []Node{
+		Span(Class(pillCls), Text(pillText)),
+		Div(Class("bus-dots"),
+			dot("BMS", !s.Orion.Stale(), false),
+			dot("CHG", !s.Charger.Stale(), true),
+			dot("X1", !s.Hyper.Stale(), true),
+			dot("GPS", s.GPS.HasFix(), true),
+		),
+	}
+	if !s.Orion.Stale() && s.Orion.SupplyV > 0 && s.Orion.SupplyV < 11.5 {
+		parts = append(parts, Span(Class("status-pill warn"), Text(fmt.Sprintf("12V %.1fV", s.Orion.SupplyV))))
+	}
+	return Div(Class("top-status"), Group(parts))
+}
+
+// DashView renders the fullscreen 1920x1200 Tesla-inspired main driving + diagnosis cockpit.
+func DashView(s state.Snapshot) Node {
+	j1772 := diagnoseJ1772(s)
+	chargeAttrs := []Node{Class("exp-card")}
+	if j1772.ShouldExpand {
+		chargeAttrs = append(chargeAttrs, Attr("open", "open"))
+	}
+	chargeAttrs = append(chargeAttrs,
+		Summary(Class("exp-sum"),
+			Div(Class("exp-sum-inner"),
+				Attr("hx-get", "/partials/charge-sum"),
+				Attr("hx-trigger", "every 500ms"),
+				ChargeSummary(s),
 			),
 		),
-		Div(Class("row"),
-			metric("Motor",
-				fmtRPM(s),
-				fmtVal("Thr", s.Hyper.ThrottlePct, "%", s.Hyper.Stale()),
-				fmtSpeed(s),
-			),
-			metric("Temps",
-				fmtVal("Inv", s.Hyper.InverterTempC, "°C", s.Hyper.Stale()),
-				fmtVal("Mot", s.Hyper.MotorTempC, "°C", s.Hyper.Stale()),
-				fmtVal("Pack", s.Orion.AvgTempC, "°C", s.Orion.Stale()),
+		Div(Class("exp-body"),
+			Div(Class("exp-body-inner"),
+				Attr("hx-get", "/partials/charge-flow"),
+				Attr("hx-trigger", "every 500ms"),
+				J1772Diagram(s),
 			),
 		),
-		busHealth(s),
+	)
+
+	return Div(Class("cockpit"),
+		// Left edge: Tesla-style vertical power bar
+		Aside(ID("power-rail"), Class("power-rail"),
+			Attr("hx-get", "/partials/power-rail"),
+			Attr("hx-trigger", "every 250ms"),
+			PowerRail(s),
+		),
+
+		// Left column: Speedometer + RPM, SOC + Battery icon, J1772 charging diagram, collapsible Motor & Relays
+		Section(Class("col-left"),
+			Div(ID("drive-cluster"), Class("card drive-card"),
+				Attr("hx-get", "/partials/drive"),
+				Attr("hx-trigger", "every 250ms"),
+				DriveCluster(s),
+			),
+			Div(ID("soc-card"), Class("card soc-card"),
+				Attr("hx-get", "/partials/soc"),
+				Attr("hx-trigger", "every 400ms"),
+				SOCStrip(s),
+			),
+			El("details", chargeAttrs...),
+			Div(Class("diag-row"),
+				El("details", Class("exp-card"),
+					Summary(Class("exp-sum"),
+						Div(Class("exp-sum-inner"),
+							Attr("hx-get", "/partials/motor-sum"),
+							Attr("hx-trigger", "every 500ms"),
+							MotorSummary(s),
+						),
+					),
+					Div(Class("exp-body"),
+						Div(Class("exp-body-inner"),
+							Attr("hx-get", "/partials/motor-detail"),
+							Attr("hx-trigger", "every 500ms"),
+							MotorDetail(s),
+						),
+					),
+				),
+				El("details", Class("exp-card"),
+					Summary(Class("exp-sum"),
+						Div(Class("exp-sum-inner"),
+							Attr("hx-get", "/partials/relays-sum"),
+							Attr("hx-trigger", "every 500ms"),
+							RelaysSummary(s),
+						),
+					),
+					Div(Class("exp-body"),
+						Div(Class("exp-body-inner"),
+							Attr("hx-get", "/partials/relays-detail"),
+							Attr("hx-trigger", "every 500ms"),
+							RelaysDetail(s),
+						),
+					),
+				),
+			),
+		),
+
+		// Right column: 5x6 Battery Cell Array + expandable Pack Health & Voltages
+		Section(Class("col-right"),
+			Div(ID("cells-card"), Class("card cells-card"),
+				Attr("hx-get", "/partials/cells"),
+				Attr("hx-trigger", "every 500ms"),
+				CellsCard(s),
+			),
+			El("details", Class("exp-card"), Attr("open", "open"),
+				Summary(Class("exp-sum"),
+					Div(Class("exp-sum-inner"),
+						Attr("hx-get", "/partials/pack-sum"),
+						Attr("hx-trigger", "every 500ms"),
+						PackSummary(s),
+					),
+				),
+				Div(Class("exp-body"),
+					Div(Class("exp-body-inner"),
+						Attr("hx-get", "/partials/pack-detail"),
+						Attr("hx-trigger", "every 500ms"),
+						PackDetail(s),
+					),
+				),
+			),
+		),
 	)
 }
 
-func ChargePanel(s state.Snapshot) Node {
-	ch := s.Charger
-	stale := ch.Stale()
-	status := "OFFLINE"
-	if !stale {
-		if ch.Charging {
-			status = "CHARGING"
-		} else {
-			status = "IDLE"
-		}
+// DriveCluster renders the hero speedometer + Motor RPM SVG arc gauge.
+func DriveCluster(s state.Snapshot) Node {
+	mph, src, ok := s.Speed()
+	speedText := "—"
+	speedCls := "speed-val nodata"
+	if ok {
+		speedText = fmt.Sprintf("%.0f", math.Round(mph))
+		speedCls = "speed-val"
 	}
-	flags := []string{}
-	if !stale {
-		if ch.CommError {
-			flags = append(flags, "COMM ERR")
-		}
-		if ch.HardwareError {
-			flags = append(flags, "HW ERR")
-		}
-		if ch.InputVoltageErr {
-			flags = append(flags, "AC ERR")
-		}
-		if ch.HighTempProt {
-			flags = append(flags, "HOT")
-		}
-		if !ch.BatteryConn {
-			flags = append(flags, "NO BATT")
-		}
-	}
-	flagText := "—"
-	if len(flags) > 0 {
-		flagText = ""
-		for i, f := range flags {
-			if i > 0 {
-				flagText += " · "
-			}
-			flagText += f
+
+	srcBadge := "SPEED TBD"
+	srcCls := "src-pill"
+	switch src {
+	case "GPS":
+		srcBadge = fmt.Sprintf("GPS · %d SAT", s.GPS.Satellites)
+		srcCls = "src-pill ok"
+	case "X1":
+		srcBadge = "HYPER X1"
+		srcCls = "src-pill ok"
+	default:
+		if s.GPS.Connected {
+			srcBadge = fmt.Sprintf("GPS NO FIX · %d SAT", s.GPS.Satellites)
 		}
 	}
 
-	return Div(Class("gauges"),
-		Div(Class("card wide"),
-			Div(Class("label"), Text("Charger status")),
-			Div(Class("big"), Text(status)),
-			Div(Class("sub"), Text(flagText)),
-		),
-		Div(Class("row"),
-			metric("Output",
-				fmtVal("V", ch.OutputV, "V", stale),
-				fmtVal("A", ch.OutputA, "A", stale),
-				fmtVal("Temp", ch.TempC, "°C", stale),
-			),
-			metric("BMS",
-				fmtVal("SOC", s.Orion.SOCPct, "%", s.Orion.PackStale()),
-				fmtVal("CCL", s.Orion.CCL, "A", s.Orion.Stale()),
-				fmtVal("Pack", s.Orion.PackV, "V", s.Orion.PackStale()),
-			),
-		),
-		P(Class("note"), Text("Orion is charge master. Dashboard does not set charger voltage/current.")),
-	)
-}
-
-func DetailPanel(s state.Snapshot) Node {
-	faultLine := "NO DATA"
+	tempStr := "—"
 	if !s.Orion.Stale() {
-		if s.Orion.FaultCount == 0 && len(s.Orion.DTCs) == 0 {
-			faultLine = "No active faults (broadcast count = 0)"
-		} else if s.Orion.FaultCount > 0 {
-			faultLine = fmt.Sprintf("Active fault count: %d (see Orion utility for codes)", s.Orion.FaultCount)
+		tempStr = fmt.Sprintf("%.0f °C", s.Orion.AvgTempC)
+	}
+	limStr := "—"
+	if !s.Orion.Stale() {
+		limStr = fmt.Sprintf("%.0f / %.0f A", s.Orion.DCL, s.Orion.CCL)
+	}
+
+	return Div(Class("drive-grid"),
+		Div(Class("speedo-pane"),
+			Div(Class("speedo-top"),
+				Span(Class("card-label"), Text("SPEED")),
+				Span(Class(srcCls), Text(srcBadge)),
+			),
+			Div(Class("speed-hero"),
+				Span(Class(speedCls), Text(speedText)),
+				Span(Class("speed-unit"), Text("MPH")),
+			),
+			Div(Class("speed-meta"),
+				Div(Class("mini-kv"),
+					Span(Class("mini-k"), Text("DCL / CCL")),
+					Span(Class("mini-v tnum"), Text(limStr)),
+				),
+				Div(Class("mini-kv"),
+					Span(Class("mini-k"), Text("PACK TEMP")),
+					Span(Class("mini-v tnum"), Text(tempStr)),
+				),
+			),
+		),
+		Div(Class("rpm-pane"),
+			RPMGaugeSVG(s),
+		),
+	)
+}
+
+// SOCStrip renders %SOC next to the horizontal Tesla-style battery graphic + inline pack V/A/kW.
+func SOCStrip(s state.Snapshot) Node {
+	stale := s.Orion.PackStale()
+	socText := "—"
+	if !stale {
+		pct := s.Orion.SOCPct
+		if pct < 0 {
+			pct = 0
+		}
+		if pct > 100 {
+			pct = 100
+		}
+		socText = fmt.Sprintf("%.0f%%", pct)
+	}
+
+	vStr, aStr, kwStr := "—", "—", "—"
+	if !stale {
+		vStr = fmt.Sprintf("%.1f V", s.Orion.PackV)
+		aStr = fmt.Sprintf("%.1f A", s.Orion.PackA)
+		kw := s.Orion.PackKW()
+		if math.Abs(kw) < 0.05 {
+			kw = 0
+		}
+		kwStr = fmt.Sprintf("%.1f kW", kw)
+	}
+
+	return Div(Class("soc-strip"),
+		Div(Class("soc-left"),
+			Div(Class("soc-num tnum"), Text(socText)),
+			SOCBatterySVG(s.Orion.SOCPct, s.IsCharging(), stale),
+		),
+		Div(Class("soc-metrics"),
+			kvItem("PACK V", vStr, ""),
+			kvItem("CURRENT", aStr, ""),
+			kvItem("POWER", kwStr, ""),
+		),
+	)
+}
+
+// ChargeSummary renders the collapsed header of the J1772 charging card.
+func ChargeSummary(s state.Snapshot) Node {
+	d := diagnoseJ1772(s)
+	extra := "TSM2500 offline"
+	if !s.Charger.Stale() {
+		extra = fmt.Sprintf("TSM %.1f V · %.1f A", s.Charger.OutputV, s.Charger.OutputA)
+	} else if d.Has0x6B4 && s.Orion.J1772ACLimitA > 0 {
+		extra = fmt.Sprintf("EVSE %.0f A", s.Orion.J1772ACLimitA)
+	}
+	return Div(Class("sum-row"),
+		Div(Class("sum-title"),
+			Span(Class("card-label"), Text("J1772 CHARGING")),
+			Span(Class("badge tone-"+string(d.BadgeTone)), Text(d.Badge)),
+		),
+		Span(Class("sum-meta tnum"), Text(extra)),
+	)
+}
+
+// MotorSummary renders the collapsed Motor / HyPer X1 card header.
+func MotorSummary(s state.Snapshot) Node {
+	badge, tone := "ONLINE", "ok"
+	meta := "—"
+	if s.Hyper.Stale() {
+		badge, tone = "OFFLINE", "idle"
+	} else if s.Hyper.HasFault() {
+		badge, tone = fmt.Sprintf("FAULT %d", s.Hyper.FaultCode), "fault"
+		meta = fmt.Sprintf("Inv %.0f°C · Mot %.0f°C", s.Hyper.InverterTempC, s.Hyper.MotorTempC)
+	} else {
+		meta = fmt.Sprintf("Inv %.0f°C · Mot %.0f°C", s.Hyper.InverterTempC, s.Hyper.MotorTempC)
+	}
+	return Div(Class("sum-row"),
+		Div(Class("sum-title"),
+			Span(Class("card-label"), Text("MOTOR & X1")),
+			Span(Class("badge tone-"+tone), Text(badge)),
+		),
+		Span(Class("sum-meta tnum"), Text(meta)),
+	)
+}
+
+// MotorDetail renders expanded HyPer X1 telemetry.
+func MotorDetail(s state.Snapshot) Node {
+	st := s.Hyper.Stale()
+	faultStr := "None"
+	faultCls := ""
+	if st {
+		faultStr = "NO DATA"
+	} else if s.Hyper.HasFault() {
+		faultStr = fmt.Sprintf("Code %d · Lvl %d", s.Hyper.FaultCode, s.Hyper.FaultLevel)
+		faultCls = "val-fault"
+	}
+	return Div(Class("kv-grid"),
+		kvItem("INV TEMP", fmtUnit(s.Hyper.InverterTempC, "°C", 0, st), ""),
+		kvItem("MOT TEMP", fmtUnit(s.Hyper.MotorTempC, "°C", 0, st), ""),
+		kvItem("DC BUS V", fmtUnit(s.Hyper.DCBusV, "V", 1, st), ""),
+		kvItem("DC BUS A", fmtUnit(s.Hyper.DCBusA, "A", 1, st), ""),
+		kvItem("KEY 12V", fmtUnit(s.Hyper.KeySwitchV, "V", 2, st), ""),
+		kvItem("FAULT", faultStr, faultCls),
+		kvItem("FLAGS", fmtHex16(s.Hyper.SystemFlags, st), ""),
+	)
+}
+
+// RelaysSummary renders the collapsed Orion relays & faults header.
+func RelaysSummary(s state.Snapshot) Node {
+	badge, tone := "OK", "ok"
+	if s.Orion.Stale() {
+		badge, tone = "NO DATA", "warn"
+	} else if s.Orion.FaultCount > 0 || len(s.Orion.DTCs) > 0 || (!s.Orion.PackStale() && s.Orion.MILActive()) {
+		badge, tone = "FAULT", "fault"
+	}
+	pills := []Node{}
+	if !s.Orion.PackStale() {
+		pills = append(pills,
+			relayPill("DIS", s.Orion.DischargeRelay()),
+			relayPill("CHG", s.Orion.ChargeRelay()),
+			relayPill("SAFE", s.Orion.ChargerSafety()),
+			relayPill("AC", s.Orion.IsChargingInput()),
+		)
+	}
+	return Div(Class("sum-row"),
+		Div(Class("sum-title"),
+			Span(Class("card-label"), Text("RELAYS & FAULTS")),
+			Span(Class("badge tone-"+tone), Text(badge)),
+		),
+		Div(Class("pill-strip"), Group(pills)),
+	)
+}
+
+// RelaysDetail renders expanded Orion 0x6B0 Relay_State bits, 12V supply, and DTC clear action.
+func RelaysDetail(s state.Snapshot) Node {
+	o := s.Orion
+	pst := o.PackStale()
+	faultLine := "NO DATA"
+	if !o.Stale() {
+		if o.FaultCount == 0 && len(o.DTCs) == 0 && (pst || !o.MILActive()) {
+			faultLine = "No active faults"
+		} else if !pst && o.MILActive() && o.FaultCount == 0 {
+			faultLine = "MIL active (see Orion utility for DTCs)"
 		} else {
-			faultLine = "Faults cleared"
+			faultLine = fmt.Sprintf("Active faults: %d", o.FaultCount)
 		}
 	}
 
+	supCls := ""
+	if !o.Stale() && o.SupplyV > 0 && o.SupplyV < 11.5 {
+		supCls = "val-warn"
+	}
+
+	return Div(Class("relays-detail"),
+		Div(Class("pill-strip wrap"),
+			relayPill("DISCHARGE", !pst && o.DischargeRelay()),
+			relayPill("CHARGE", !pst && o.ChargeRelay()),
+			relayPill("CHG SAFE (T92)", !pst && o.ChargerSafety()),
+			relayPill("ALWAYS ON", !pst && o.AlwaysOn()),
+			relayPill("READY IN", !pst && o.IsReadyInput()),
+			relayPill("CHARGE IN", !pst && o.IsChargingInput()),
+			relayPill("MIL DTC", !pst && o.MILActive()),
+		),
+		Div(Class("kv-grid compact"),
+			kvItem("BMS 12V", fmtUnit(o.SupplyV, "V", 1, o.Stale()), supCls),
+			kvItem("RELAY WORD", fmtHex16(o.RelayState, pst), ""),
+			kvItem("ORION DTC", faultLine, ""),
+		),
+		Form(Method("post"), Action("/api/clear-faults"), Class("clear-form"),
+			Input(Type("hidden"), Name("confirm"), Value("yes")),
+			Button(Type("submit"), Class("btn danger sm"),
+				Attr("onclick", "return confirm('Clear Orion fault codes via OBD2 Mode $04? Unplug CANdapter utility first.');"),
+				Text("Clear Orion Faults"),
+			),
+			Span(Class("note inline"), Text("Listen-only telemetry · unplug utility before clear")),
+		),
+	)
+}
+
+// PackSummary renders the collapsed Pack Health & Voltages summary strip.
+func PackSummary(s state.Snapshot) Node {
+	st := s.Orion.Stale()
+	meta := "NO DATA"
+	if !st {
+		meta = fmt.Sprintf("%.1f Ah · SOH %.0f%% · T %.0f…%.0f °C",
+			s.Orion.PackAh, s.Orion.SOHPct, s.Orion.LowTempC, s.Orion.HighTempC)
+	}
+	return Div(Class("sum-row"),
+		Div(Class("sum-title"),
+			Span(Class("card-label"), Text("PACK HEALTH & VOLTAGES")),
+		),
+		Span(Class("sum-meta tnum"), Text(meta)),
+	)
+}
+
+// PackDetail renders the expanded Pack Health & Voltages grid.
+func PackDetail(s state.Snapshot) Node {
+	o := s.Orion
+	st := o.Stale()
+	supCls := ""
+	if !st && o.SupplyV > 0 && o.SupplyV < 11.5 {
+		supCls = "val-warn"
+	}
+	return Div(Class("kv-grid four"),
+		kvItem("PACK AH", fmtUnit(o.PackAh, "Ah", 1, st), ""),
+		kvItem("DOD", fmtUnit(o.DODPct, "%", 1, st), ""),
+		kvItem("SOH", fmtUnit(o.SOHPct, "%", 0, st), ""),
+		kvItem("CYCLES", fmtUnit(o.PackCycles, "", 0, st), ""),
+		kvItem("OPEN V", fmtUnit(o.PackOpenV, "V", 1, st), ""),
+		kvItem("SUMMED V", fmtUnit(o.PackSummedV, "V", 2, st), ""),
+		kvItem("PACK R", fmtUnit(o.PackResOhm*1000, "mΩ", 1, st), ""),
+		kvItem("BMS 12V", fmtUnit(o.SupplyV, "V", 1, st), supCls),
+	)
+}
+
+// CellsCard renders the 5x6 battery cell array with HTMX tap-for-details buttons.
+func CellsCard(s state.Snapshot) Node {
 	summary := "NO DATA"
+	balCount := 0
+	for _, c := range s.Orion.Cells {
+		if c.Fresh(3*time.Second) && c.VoltageV >= 0.5 && c.Shunting {
+			balCount++
+		}
+	}
 	if !s.Orion.Stale() && (s.Orion.CellMinV > 0 || s.Orion.CellMaxV > 0 || len(s.Orion.Cells) > 0) {
 		summary = fmt.Sprintf("min %.3f V · max %.3f V · Δ %.0f mV",
 			s.Orion.CellMinV, s.Orion.CellMaxV, s.Orion.CellDeltaV*1000)
 	}
 
-	x1Fault := "none"
-	if !s.Hyper.Stale() && s.Hyper.HasFault() {
-		x1Fault = fmt.Sprintf("code %d level %d", s.Hyper.FaultCode, s.Hyper.FaultLevel)
-	} else if s.Hyper.Stale() {
-		x1Fault = "NO DATA"
+	headRight := []Node{Span(Class("cells-summary tnum"), Text(summary))}
+	if balCount > 0 {
+		headRight = append(headRight, Span(Class("badge tone-fault"), Text(fmt.Sprintf("BAL %d", balCount))))
 	}
 
-	return Div(Class("gauges"),
-		Div(Class("card wide"),
-			Div(Class("label"), Text("Cell taps (5 × 6)")),
-			Div(Class("sub biggish"), Text(summary)),
-			cellGrid(s),
-			P(Class("note"), Text("Tap a cell for details. Red = balancing. Lowest cell outlined when pack Δ > 10 mV.")),
+	return Div(Class("cells-inner"),
+		Div(Class("cells-head"),
+			Span(Class("card-label"), Text("BATTERY CELL ARRAY (5 × 6)")),
+			Div(Class("cells-head-r"), Group(headRight)),
 		),
-		Div(Class("row"),
-			metric("Pack health",
-				fmtVal("Ah", s.Orion.PackAh, "Ah", s.Orion.Stale()),
-				fmtVal("DOD", s.Orion.DODPct, "%", s.Orion.Stale()),
-				fmtVal("SOH", s.Orion.SOHPct, "%", s.Orion.Stale()),
-				fmtVal("Cycles", s.Orion.PackCycles, "", s.Orion.Stale()),
-			),
-			metric("Pack voltages",
-				fmtVal("Open", s.Orion.PackOpenV, "V", s.Orion.Stale()),
-				fmtVal("Sum", s.Orion.PackSummedV, "V", s.Orion.Stale()),
-				fmtVal("R", s.Orion.PackResOhm*1000, "mΩ", s.Orion.Stale()),
-				fmtVal("12V", s.Orion.SupplyV, "V", s.Orion.Stale()),
-			),
-		),
-		Div(Class("card wide"),
-			Div(Class("label"), Text("Orion faults")),
-			Div(Class("sub biggish"), Text(faultLine)),
-			P(Class("note"), Text("Dash is listen-only for telemetry. Clear uses a one-shot OBD2 Mode $04 — unplug the Orion utility first.")),
-			Form(Method("post"), Action("/api/clear-faults"), Class("clear-form"),
-				Input(Type("hidden"), Name("confirm"), Value("yes")),
-				Button(Type("submit"), Class("btn danger"),
-					Attr("onclick", "return confirm('Clear Orion fault codes? Unplug CANdapter utility first.');"),
-					Text("Clear faults"),
-				),
-			),
-		),
-		Div(Class("row"),
-			metric("Charger bits",
-				Text(chargerBits(s)),
-			),
-			metric("X1",
-				Text("Fault: "+x1Fault),
-				Br(),
-				Text(fmt.Sprintf("Flags: 0x%04X", s.Hyper.SystemFlags)),
-			),
-		),
+		cellGrid(s),
+		P(Class("note"), Text("Tap any cell for open V, sag, IR, and balance · Red = balancing · Lowest cell outlined when Δ > 10 mV")),
 	)
 }
 
@@ -204,7 +493,7 @@ func cellGrid(s state.Snapshot) Node {
 	}
 	cells := s.Orion.Cells
 	if len(cells) == 0 {
-		return Div(Class("cell-empty"), Text("Waiting for Orion cell broadcast (enable ID 0x36 on CAN1)…"))
+		return Div(Class("cell-empty"), Text("Waiting for Orion cell broadcast (ID 0x36 on CAN1)…"))
 	}
 
 	packMin, packMax := s.Orion.CellMinV, s.Orion.CellMaxV
@@ -219,19 +508,12 @@ func cellGrid(s state.Snapshot) Node {
 			idx := m*taps + t
 			cls := "cell"
 			label := "—"
-			title := fmt.Sprintf("cell %d", idx)
-			stale := true
-			var cell state.CellTap
 			if idx < len(cells) {
-				cell = cells[idx]
+				cell := cells[idx]
 				if cell.Fresh(3*time.Second) && cell.VoltageV >= 0.5 {
-					stale = false
 					label = fmt.Sprintf("%.3f", cell.VoltageV)
-					title = fmt.Sprintf("#%d  %.3f V  OCV %.3f V  %.2f mΩ",
-						cell.ID, cell.VoltageV, cell.OpenVoltageV, cell.ResistancemOhm)
 					if cell.Shunting {
 						cls += " bal"
-						title += "  BALANCING"
 					}
 					if markLow && cell.VoltageV <= packMin+0.0005 {
 						cls += " lo"
@@ -249,34 +531,18 @@ func cellGrid(s state.Snapshot) Node {
 			} else {
 				cls += " stale"
 			}
-			attrs := []Node{
+			tapsNodes = append(tapsNodes, Button(
 				Type("button"),
 				Class(cls),
-				Title(title),
 				Attr("data-id", fmt.Sprintf("%d", idx)),
-				Attr("data-mod", fmt.Sprintf("%d", m+1)),
-				Attr("data-tap", fmt.Sprintf("%d", t+1)),
+				Attr("hx-get", fmt.Sprintf("/partials/cell/%d", idx)),
+				Attr("hx-target", "#cell-pop"),
+				Attr("hx-swap", "innerHTML"),
 				Text(label),
-			}
-			if stale {
-				attrs = append(attrs, Attr("data-stale", "1"))
-			} else {
-				bal := "0"
-				if cell.Shunting {
-					bal = "1"
-				}
-				attrs = append(attrs,
-					Attr("data-stale", "0"),
-					Attr("data-v", fmt.Sprintf("%.4f", cell.VoltageV)),
-					Attr("data-ocv", fmt.Sprintf("%.4f", cell.OpenVoltageV)),
-					Attr("data-ir", fmt.Sprintf("%.2f", cell.ResistancemOhm)),
-					Attr("data-bal", bal),
-				)
-			}
-			tapsNodes = append(tapsNodes, Button(attrs...))
+			))
 		}
 		if modHave {
-			tapsNodes = append(tapsNodes, Div(Class("cell-delta"),
+			tapsNodes = append(tapsNodes, Div(Class("cell-delta tnum"),
 				Text(fmt.Sprintf("Δ%.0f", (modMax-modMin)*1000))))
 		} else {
 			tapsNodes = append(tapsNodes, Div(Class("cell-delta"), Text("")))
@@ -286,106 +552,48 @@ func cellGrid(s state.Snapshot) Node {
 	return Div(Class("cell-grid"), Group(rows))
 }
 
-func socCard(s state.Snapshot) Node {
-	if s.Orion.PackStale() {
-		return Div(Class("card soc"),
-			Div(Class("label"), Text("State of charge")),
-			Div(Class("big nodata"), Text("NO DATA")),
-		)
+// CellPopupCard renders the compact HTMX-polled floating card for one cell tap.
+func CellPopupCard(s state.Snapshot, idx int) Node {
+	taps := s.Orion.CellTaps
+	if taps == 0 {
+		taps = 6
 	}
-	pct := s.Orion.SOCPct
-	if pct < 0 {
-		pct = 0
-	}
-	if pct > 100 {
-		pct = 100
-	}
-	return Div(Class("card soc"),
-		Div(Class("label"), Text("State of charge")),
-		Div(Class("big"), Text(fmt.Sprintf("%.0f%%", pct))),
-		Div(Class("bar"),
-			Div(Class("fill"), Style(fmt.Sprintf("width:%.1f%%", pct))),
-		),
-	)
-}
+	mod := idx/taps + 1
+	tap := idx%taps + 1
+	title := fmt.Sprintf("CELL %d · M%d TAP %d", idx, mod, tap)
 
-func metric(title string, lines ...Node) Node {
-	kids := []Node{Div(Class("label"), Text(title))}
-	for _, n := range lines {
-		kids = append(kids, Div(Class("line"), n))
-	}
-	return Div(Class("card"), Group(kids))
-}
-
-func busHealth(s state.Snapshot) Node {
-	dot := func(name string, stale bool) Node {
-		cls := "dot ok"
-		label := "live"
-		if stale {
-			cls = "dot bad"
-			label = "stale"
+	vStr, ocvStr, sagStr, irStr, balStr := "NO DATA", "Open: —", "Sag: —", "IR: —", "Balance: —"
+	if idx >= 0 && idx < len(s.Orion.Cells) {
+		c := s.Orion.Cells[idx]
+		if c.Fresh(3*time.Second) && c.VoltageV >= 0.5 {
+			vStr = fmt.Sprintf("%.3f V", c.VoltageV)
+			ocvStr = fmt.Sprintf("Open: %.3f V", c.OpenVoltageV)
+			sagStr = fmt.Sprintf("Sag: %.1f mV", (c.OpenVoltageV-c.VoltageV)*1000)
+			irStr = fmt.Sprintf("IR: %.2f mΩ", c.ResistancemOhm)
+			if c.Shunting {
+				balStr = "Balance: YES"
+			} else {
+				balStr = "Balance: no"
+			}
 		}
-		return Span(Class("health"),
-			Span(Class(cls)),
-			Text(" "+name+" "+label),
-		)
 	}
-	return Div(Class("health-row"),
-		dot("BMS", s.Orion.Stale()),
-		dot("CHG", s.Charger.Stale()),
-		dot("X1", s.Hyper.Stale()),
+
+	return Div(
+		Class("cell-pop-card"),
+		Attr("hx-get", fmt.Sprintf("/partials/cell/%d", idx)),
+		Attr("hx-trigger", "every 500ms"),
+		Attr("hx-swap", "outerHTML"),
+		Button(Type("button"), Class("cell-pop-x"), Attr("data-close", "1"), Attr("aria-label", "Close"), Text("×")),
+		Div(Class("card-label"), Text(title)),
+		Div(Class("cell-pop-v tnum"), Text(vStr)),
+		Div(Class("cell-pop-line tnum"), Text(ocvStr)),
+		Div(Class("cell-pop-line tnum"), Text(sagStr)),
+		Div(Class("cell-pop-line tnum"), Text(irStr)),
+		Div(Class("cell-pop-line"), Text(balStr)),
 	)
 }
 
-func fmtPower(s state.Snapshot) Node {
-	if s.Orion.PackStale() {
-		return Text("NO DATA")
-	}
-	return Text(fmt.Sprintf("%.1f kW", s.Orion.PackKW()))
-}
-
-func fmtVolt(v float64, stale bool) Node {
-	if stale {
-		return Text("— V")
-	}
-	return Text(fmt.Sprintf("%.1f V", v))
-}
-
-func fmtAmp(a float64, stale bool) Node {
-	if stale {
-		return Text("— A")
-	}
-	return Text(fmt.Sprintf("%.1f A", a))
-}
-
-func fmtVal(label string, v float64, unit string, stale bool) Node {
-	if stale {
-		return Text(label + ": NO DATA")
-	}
-	return Text(fmt.Sprintf("%s: %.1f %s", label, v, unit))
-}
-
-func fmtTempRange(s state.Snapshot) Node {
-	if s.Orion.Stale() {
-		return Text("Temp: NO DATA")
-	}
-	return Text(fmt.Sprintf("T: %.0f…%.0f °C", s.Orion.LowTempC, s.Orion.HighTempC))
-}
-
-func fmtRPM(s state.Snapshot) Node {
-	if s.Hyper.Stale() {
-		return Text("RPM: NO DATA")
-	}
-	return Text(fmt.Sprintf("%.0f RPM", s.Hyper.MotorRPM))
-}
-
-func fmtSpeed(s state.Snapshot) Node {
-	if s.Hyper.Stale() {
-		return Text("SPD: NO DATA")
-	}
-	return Text(fmt.Sprintf("%.1f mph", s.Hyper.SpeedMPH))
-}
-
+// CANDump renders the full-width live decoded CAN bus monitor tab.
 func CANDump(frames []state.CANFrame, total uint64, hz float64, live bool) Node {
 	ids := map[uint32]struct{}{}
 	for _, f := range frames {
@@ -395,9 +603,9 @@ func CANDump(frames []state.CANFrame, total uint64, hz float64, live bool) Node 
 	if !live {
 		status = "PAUSED · " + status
 	}
-	stopCls, goCls := "btn", "btn can-btn-on"
+	stopCls, goCls := "btn sm", "btn sm can-btn-on"
 	if !live {
-		stopCls, goCls = "btn can-btn-on", "btn"
+		stopCls, goCls = "btn sm can-btn-on", "btn sm"
 	}
 	body := []Node{Div(Class("sub biggish"), Text("Waiting for frames…"))}
 	if len(frames) > 0 {
@@ -418,7 +626,7 @@ func CANDump(frames []state.CANFrame, total uint64, hz float64, live bool) Node 
 		}
 		body = []Node{Div(Class("can-dump"), Group(lines))}
 	}
-	wrap := []Node{ID("can-live")}
+	wrap := []Node{ID("can-live"), Class("can-view")}
 	if live {
 		wrap = append(wrap,
 			Attr("hx-get", "/partials/can?live=1"),
@@ -427,37 +635,65 @@ func CANDump(frames []state.CANFrame, total uint64, hz float64, live bool) Node 
 		)
 	}
 	return Div(append(wrap,
-		Div(Class("gauges"),
-			Div(Class("card wide can-card"),
-				Div(Class("can-head"),
-					Div(Class("label"), Text("CAN bus")),
-					Div(Class("can-btns"),
-						Button(Type("button"), Class(stopCls),
-							Attr("hx-get", "/partials/can?live=0"),
-							Attr("hx-target", "#can-live"),
-							Attr("hx-swap", "outerHTML"),
-							Text("Stop"),
-						),
-						Button(Type("button"), Class(goCls),
-							Attr("hx-get", "/partials/can?live=1"),
-							Attr("hx-target", "#can-live"),
-							Attr("hx-swap", "outerHTML"),
-							Text("Continue"),
-						),
+		Div(Class("card can-card"),
+			Div(Class("can-head"),
+				Div(
+					Div(Class("card-label"), Text("LIVE CAN BUS (can0 · 250 kbps)")),
+					Div(Class("can-sub tnum"), Text(status)),
+				),
+				Div(Class("can-btns"),
+					Button(Type("button"), Class(stopCls),
+						Attr("hx-get", "/partials/can?live=0"),
+						Attr("hx-target", "#can-live"),
+						Attr("hx-swap", "outerHTML"),
+						Text("Stop"),
+					),
+					Button(Type("button"), Class(goCls),
+						Attr("hx-get", "/partials/can?live=1"),
+						Attr("hx-target", "#can-live"),
+						Attr("hx-swap", "outerHTML"),
+						Text("Continue"),
 					),
 				),
-				Div(Class("sub"), Text(status)),
-				Group(body),
 			),
+			Group(body),
 		),
 	)...)
 }
 
-func chargerBits(s state.Snapshot) string {
-	if s.Charger.Stale() {
-		return "NO DATA"
+func kvItem(label, val, valCls string) Node {
+	cls := "kv-v tnum"
+	if valCls != "" {
+		cls += " " + valCls
 	}
-	c := s.Charger
-	return fmt.Sprintf("chg=%v batt=%v comm=%v hw=%v hot=%v",
-		c.Charging, c.BatteryConn, c.CommError, c.HardwareError, c.HighTempProt)
+	return Div(Class("kv"),
+		Span(Class("kv-k"), Text(label)),
+		Span(Class(cls), Text(val)),
+	)
+}
+
+func relayPill(label string, on bool) Node {
+	cls := "rpill"
+	if on {
+		cls += " on"
+	}
+	return Span(Class(cls), Text(label))
+}
+
+func fmtUnit(v float64, unit string, decimals int, stale bool) string {
+	if stale {
+		return "—"
+	}
+	f := fmt.Sprintf("%.*f", decimals, v)
+	if unit == "" {
+		return f
+	}
+	return f + " " + unit
+}
+
+func fmtHex16(v uint16, stale bool) string {
+	if stale {
+		return "—"
+	}
+	return fmt.Sprintf("0x%04X", v)
 }

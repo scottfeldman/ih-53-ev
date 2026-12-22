@@ -152,8 +152,31 @@ func (d *Decoder) Apply(vs *state.VehicleState, f canbus.Frame) bool {
 			o.PackA = v
 			pack = true
 		}
+		if v, ok := vals["relay_state"]; ok {
+			o.RelayState = uint16(v)
+		}
 		if pack {
 			o.PackSeenAt = now
+		}
+		j1772 := false
+		if v, ok := vals["j1772_plug_state"]; ok {
+			o.J1772PlugState = uint8(v)
+			j1772 = true
+		}
+		if v, ok := vals["j1772_ac_limit_a"]; ok {
+			o.J1772ACLimitA = v
+			j1772 = true
+		}
+		if v, ok := vals["j1772_ac_power_w"]; ok {
+			o.J1772ACPowerW = v
+			j1772 = true
+		}
+		if v, ok := vals["j1772_ac_v"]; ok {
+			o.J1772ACV = v
+			j1772 = true
+		}
+		if j1772 {
+			o.J1772SeenAt = now
 		}
 		if v, ok := vals["ccl"]; ok {
 			o.CCL = v

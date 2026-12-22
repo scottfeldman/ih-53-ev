@@ -9,6 +9,7 @@ const (
 	OrionStale   = 2 * time.Second
 	ChargerStale = 2 * time.Second
 	HyperStale   = 1 * time.Second
+	GPSStale     = 3 * time.Second
 )
 
 // VehicleState holds the latest decoded telemetry from the CAN bus.
@@ -18,6 +19,7 @@ type VehicleState struct {
 	orion   OrionState
 	charger ChargerState
 	hyper   HyperState
+	gps     GPSState
 	updated time.Time
 
 	canLog   [canLogCap]CANFrame
@@ -31,6 +33,7 @@ type Snapshot struct {
 	Orion     OrionState
 	Charger   ChargerState
 	Hyper     HyperState
+	GPS       GPSState
 	UpdatedAt time.Time
 }
 
@@ -50,8 +53,14 @@ type OrionState struct {
 	PackOpenV    float64
 	PackSummedV  float64
 	PackResOhm   float64
-	SupplyV      float64
-	CellMinV     float64
+	SupplyV        float64
+	RelayState     uint16
+	J1772PlugState uint8
+	J1772ACLimitA  float64
+	J1772ACPowerW  float64
+	J1772ACV       float64
+	J1772SeenAt    time.Time
+	CellMinV       float64
 	CellMaxV     float64
 	CellDeltaV   float64
 	Cells        []CellTap // per-tap from Orion cell broadcast (30 = 5×6)
@@ -87,6 +96,19 @@ func (o OrionState) Stale() bool {
 func (o OrionState) PackStale() bool {
 	return o.PackSeenAt.IsZero() || time.Since(o.PackSeenAt) > OrionStale
 }
+
+func (o OrionState) J1772Stale() bool {
+	return o.J1772SeenAt.IsZero() || time.Since(o.J1772SeenAt) > OrionStale
+}
+
+func (o OrionState) DischargeRelay() bool  { return o.RelayState&(1<<0) != 0 }
+func (o OrionState) ChargeRelay() bool     { return o.RelayState&(1<<1) != 0 }
+func (o OrionState) ChargerSafety() bool   { return o.RelayState&(1<<2) != 0 }
+func (o OrionState) MILActive() bool       { return o.RelayState&(1<<3) != 0 }
+func (o OrionState) AlwaysOn() bool        { return o.RelayState&(1<<5) != 0 }
+func (o OrionState) IsReadyInput() bool    { return o.RelayState&(1<<6) != 0 }
+func (o OrionState) IsChargingInput() bool { return o.RelayState&(1<<7) != 0 }
+func (o OrionState) ChargeMode() bool      { return o.RelayState&(1<<10) != 0 }
 
 func (o OrionState) PackKW() float64 {
 	return o.PackV * o.PackA / 1000.0
@@ -132,6 +154,22 @@ func (h HyperState) HasFault() bool {
 	return h.FaultCode != 0
 }
 
+type GPSState struct {
+	SpeedMPH   float64
+	FixMode    int // 0/1 = no fix, 2 = 2D, 3 = 3D
+	Satellites int
+	Connected  bool
+	SeenAt     time.Time
+}
+
+func (g GPSState) Stale() bool {
+	return g.SeenAt.IsZero() || time.Since(g.SeenAt) > GPSStale
+}
+
+func (g GPSState) HasFix() bool {
+	return !g.Stale() && g.FixMode >= 2
+}
+
 func (s *VehicleState) Snapshot() Snapshot {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -139,6 +177,7 @@ func (s *VehicleState) Snapshot() Snapshot {
 		Orion:     s.orion,
 		Charger:   s.charger,
 		Hyper:     s.hyper,
+		GPS:       s.gps,
 		UpdatedAt: s.updated,
 	}
 	if s.orion.Cells != nil {
@@ -171,8 +210,25 @@ func (s *VehicleState) UpdateHyper(fn func(*HyperState)) {
 	s.updated = time.Now()
 }
 
+func (s *VehicleState) UpdateGPS(fn func(*GPSState)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fn(&s.gps)
+	s.updated = time.Now()
+}
+
+func (s Snapshot) Speed() (mph float64, source string, ok bool) {
+	if s.GPS.HasFix() {
+		return s.GPS.SpeedMPH, "GPS", true
+	}
+	if !s.Hyper.Stale() {
+		return s.Hyper.SpeedMPH, "X1", true
+	}
+	return 0, "TBD", false
+}
+
 func (s Snapshot) AnyFault() bool {
-	if !s.Orion.Stale() && (s.Orion.FaultCount > 0 || len(s.Orion.DTCs) > 0) {
+	if !s.Orion.Stale() && (s.Orion.FaultCount > 0 || len(s.Orion.DTCs) > 0 || (!s.Orion.PackStale() && s.Orion.MILActive())) {
 		return true
 	}
 	if !s.Charger.Stale() && (s.Charger.CommError || s.Charger.HardwareError || s.Charger.HighTempProt) {
@@ -186,6 +242,9 @@ func (s Snapshot) AnyFault() bool {
 
 func (s Snapshot) IsCharging() bool {
 	if !s.Charger.Stale() && s.Charger.Charging {
+		return true
+	}
+	if !s.Orion.J1772Stale() && s.Orion.J1772PlugState == 4 {
 		return true
 	}
 	if !s.Orion.PackStale() && s.Orion.PackA < -1.0 {
@@ -239,8 +298,11 @@ func (s *VehicleState) Demo() {
 		PackOpenV:    118.2,
 		PackSummedV:  118.35,
 		PackResOhm:   0.012,
-		SupplyV:      13.2,
-		CellMinV:     minV,
+		SupplyV:        13.2,
+		RelayState:     0x0063, // Discharge + Charge + AlwaysOn + IsReady
+		J1772PlugState: 1,      // Disconnected while driving
+		J1772SeenAt:    now,
+		CellMinV:       minV,
 		CellMaxV:     maxV,
 		CellDeltaV:   maxV - minV,
 		Cells:        cells,
@@ -264,6 +326,9 @@ func (s *VehicleState) Demo() {
 		DCBusV: 117.8, DCBusA: 41.5, SystemFlags: 1 << 9,
 		SpeedMPH: 28.4, KeySwitchV: 12.6,
 		SeenAt: now,
+	}
+	s.gps = GPSState{
+		SpeedMPH: 29.1, FixMode: 3, Satellites: 9, Connected: true, SeenAt: now,
 	}
 	s.updated = now
 }

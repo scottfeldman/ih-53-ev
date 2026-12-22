@@ -54,6 +54,17 @@ func TestDecode6B3Voltages(t *testing.T) {
 	}
 }
 
+func TestDecode6B4J1772(t *testing.T) {
+	var f state.CANFrame
+	f.ID = 0x6B4
+	f.Len = 8
+	copy(f.Data[:], []byte{0x04, 0x00, 0x20, 0x1E, 0x00, 0x09, 0x60, 0x00})
+	got := decodeCAN(f)
+	if got != "J1772  S4 charging  32 A  7680 W  240.0 V" {
+		t.Fatalf("%q", got)
+	}
+}
+
 func TestDecodeCell(t *testing.T) {
 	var f state.CANFrame
 	f.ID = 0x36
