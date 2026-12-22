@@ -389,3 +389,34 @@ func TestPowerRailChargeScaleUsesLowCCL(t *testing.T) {
 		t.Fatalf("CCL 9 A bar %.1f should not shrink below CCL 10 A bar %.1f", h9, h10)
 	}
 }
+
+func TestMotorSummaryOmitsTempsWhenX1Offline(t *testing.T) {
+	online := &state.VehicleState{}
+	online.Demo()
+	onlineSrv := New(online, nil)
+	req := httptest.NewRequest(http.MethodGet, "/partials/motor-sum", nil)
+	resp, err := onlineSrv.app.Test(req, -1)
+	if err != nil {
+		t.Fatalf("GET motor-sum online: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	if !strings.Contains(string(body), "Inv 48°C · Mot 42°C") {
+		t.Fatalf("online motor summary should show temps: %s", body)
+	}
+
+	offline := &state.VehicleState{}
+	offlineSrv := New(offline, nil)
+	req = httptest.NewRequest(http.MethodGet, "/partials/motor-sum", nil)
+	resp, err = offlineSrv.app.Test(req, -1)
+	if err != nil {
+		t.Fatalf("GET motor-sum offline: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	html := string(body)
+	if !strings.Contains(html, "OFFLINE") {
+		t.Fatalf("offline motor summary missing OFFLINE badge: %s", html)
+	}
+	if strings.Contains(html, "sum-meta") || strings.Contains(html, "—") {
+		t.Fatalf("offline motor summary should omit the temp placeholder: %s", html)
+	}
+}

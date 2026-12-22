@@ -348,22 +348,21 @@ func ChargeSummary(s state.Snapshot) Node {
 // MotorSummary renders the collapsed Motor / HyPer X1 card header.
 func MotorSummary(s state.Snapshot) Node {
 	badge, tone := "ONLINE", "ok"
-	meta := "—"
 	if s.Hyper.Stale() {
 		badge, tone = "OFFLINE", "idle"
 	} else if s.Hyper.HasFault() {
 		badge, tone = fmt.Sprintf("FAULT %d", s.Hyper.FaultCode), "fault"
-		meta = fmt.Sprintf("Inv %.0f°C · Mot %.0f°C", s.Hyper.InverterTempC, s.Hyper.MotorTempC)
-	} else {
-		meta = fmt.Sprintf("Inv %.0f°C · Mot %.0f°C", s.Hyper.InverterTempC, s.Hyper.MotorTempC)
 	}
-	return Div(Class("sum-row"),
+	row := []Node{
 		Div(Class("sum-title"),
 			Span(Class("card-label"), Text("MOTOR & X1")),
 			Span(Class("badge tone-"+tone), Text(badge)),
 		),
-		Span(Class("sum-meta tnum"), Text(meta)),
-	)
+	}
+	if !s.Hyper.Stale() {
+		row = append(row, Span(Class("sum-meta tnum"), Text(fmt.Sprintf("Inv %.0f°C · Mot %.0f°C", s.Hyper.InverterTempC, s.Hyper.MotorTempC))))
+	}
+	return Div(Class("sum-row"), Group(row))
 }
 
 // MotorDetail renders expanded HyPer X1 telemetry.
