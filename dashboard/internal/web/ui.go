@@ -112,7 +112,7 @@ func DashView(s state.Snapshot, packOpen bool) Node {
 			PowerRail(s),
 		),
 
-		// Left column: Speedometer + RPM, SOC + Battery icon, overhead energy flow, X1 / relays / BMS / faults
+		// Left column: Speedometer + RPM, SOC + Battery icon, overhead energy flow, X1 / relays / BMS
 		Section(Class("col-left"),
 			Div(ID("drive-cluster"), Class("card drive-card"),
 				Attr("hx-get", "/partials/drive"),
@@ -176,22 +176,6 @@ func DashView(s state.Snapshot, packOpen bool) Node {
 								Attr("hx-get", "/partials/relays-detail"),
 								Attr("hx-trigger", "every 500ms"),
 								RelaysDetail(s),
-							),
-						),
-					),
-					El("details", Class("exp-card"),
-						Summary(Class("exp-sum"),
-							Div(Class("exp-sum-inner"),
-								Attr("hx-get", "/partials/faults-sum"),
-								Attr("hx-trigger", "every 500ms"),
-								FaultsSummary(s),
-							),
-						),
-						Div(Class("exp-body"),
-							Div(Class("exp-body-inner"),
-								Attr("hx-get", "/partials/faults-detail"),
-								Attr("hx-trigger", "every 500ms"),
-								FaultsDetail(s),
 							),
 						),
 					),
@@ -450,15 +434,15 @@ func BMSSummary(s state.Snapshot) Node {
 			relayPill("Charge Power", o.IsChargingInput()),
 		)
 	}
-	return Div(Class("sum-row"),
-		Div(Class("sum-title"),
-			Span(Class("card-label"), Text("BMS")),
-			Span(Class("badge tone-"+tone), Text(badge)),
+	return Div(Class("bms-sum"),
+		Div(Class("sum-row"),
+			Div(Class("sum-title"),
+				Span(Class("card-label"), Text("BMS")),
+				Span(Class("badge tone-"+tone), Text(badge)),
+			),
+			Span(Class("sum-meta tnum bms-sum-v"), Text(meta)),
 		),
-		Div(Class("sum-right"),
-			Span(Class("sum-meta tnum"), Text(meta)),
-			Div(Class("pill-strip summary-pills"), Group(pills)),
-		),
+		Div(Class("pill-strip wrap summary-pills"), Group(pills)),
 	)
 }
 
@@ -483,76 +467,48 @@ func BMSDetail(s state.Snapshot) Node {
 	)
 }
 
-// FaultsSummary renders the collapsed Orion DTC / MIL header.
-func FaultsSummary(s state.Snapshot) Node {
-	badge, tone := "OK", "ok"
-	meta := ""
-	if s.Orion.Stale() {
-		badge, tone = "NO DATA", "warn"
-	} else if s.Orion.FaultCount > 0 || len(s.Orion.DTCs) > 0 || (!s.Orion.PackStale() && s.Orion.MILActive()) {
-		badge, tone = "FAULT", "fault"
-		if len(s.Orion.DTCs) > 0 {
-			meta = orion.DTCLabel(s.Orion.DTCs[0])
-			if extra := len(s.Orion.DTCs) - 1; extra > 0 {
-				meta = fmt.Sprintf("%s +%d", meta, extra)
-			}
-		}
+// FaultBanner renders the read-only navbar fault indication.
+func FaultBanner(s state.Snapshot) Node {
+	mil := !s.Orion.PackStale() && s.Orion.MILActive()
+	if !s.AnyFault() && !mil {
+		return nil
 	}
-	right := []Node{}
-	if meta != "" {
-		right = append(right, Span(Class("sum-meta"), Text(meta)))
-	}
-	if !s.Orion.PackStale() {
-		right = append(right, Div(Class("pill-strip summary-pills"), relayPillMIL(s.Orion.MILActive())))
-	}
-	return Div(Class("sum-row"),
-		Div(Class("sum-title"),
-			Span(Class("card-label"), Text("FAULTS")),
-			Span(Class("badge tone-"+tone), Text(badge)),
-		),
-		Div(Class("sum-right"), Group(right)),
+	return Div(Class("fault-banner tone-fault"),
+		Span(Class("fault-banner-text"), Text(faultBannerDetail(s, mil))),
 	)
 }
 
-// FaultsDetail renders Orion DTCs, MIL state, and the clear-faults action.
-func FaultsDetail(s state.Snapshot) Node {
-	o := s.Orion
-	pst := o.PackStale()
-	return Div(Class("faults-detail"),
-		Div(Class("pill-strip wrap"), relayPillMIL(!pst && o.MILActive())),
-		dtcBlock(o),
-		Form(Method("post"), Action("/api/clear-faults"), Class("clear-form"),
-			Input(Type("hidden"), Name("confirm"), Value("yes")),
-			Button(Type("submit"), Class("btn danger sm"),
-				Attr("onclick", "return confirm('Clear Orion fault codes via OBD2 Mode $04? Unplug CANdapter utility first.');"),
-				Text("Clear Orion Faults"),
-			),
-			Span(Class("note inline"), Text("Unplug CANdapter utility before DTC poll or clear")),
-		),
-	)
-}
-
-func dtcBlock(o state.OrionState) Node {
-	if o.Stale() {
-		return Div(Class("dtc-list"), Div(Class("dtc-ok"), Text("NO DATA")))
-	}
-	if len(o.DTCs) > 0 {
-		items := make([]Node, 0, len(o.DTCs))
-		for _, code := range o.DTCs {
-			items = append(items, Div(Class("dtc-item"), Text(orion.DTCLabel(code))))
+func faultBannerDetail(s state.Snapshot, mil bool) string {
+	parts := []string{}
+	if len(s.Orion.DTCs) > 0 {
+		label := orion.DTCLabel(s.Orion.DTCs[0])
+		if extra := len(s.Orion.DTCs) - 1; extra > 0 {
+			label = fmt.Sprintf("%s +%d", label, extra)
 		}
-		return Div(Class("dtc-list"), Group(items))
-	}
-	if !o.PackStale() && o.MILActive() {
-		msg := "MIL active · reading Orion DTCs…"
-		if o.OBD2Busy {
-			msg = "MIL active · close CANdapter utility to read DTCs"
-		} else if !o.FaultsSeenAt.IsZero() {
-			msg = "MIL active · no stored DTC"
+		parts = append(parts, label)
+	} else if mil {
+		msg := "reading Orion DTCs…"
+		if s.Orion.OBD2Busy {
+			msg = "close CANdapter utility to read DTCs"
+		} else if !s.Orion.FaultsSeenAt.IsZero() {
+			msg = "no stored DTC"
 		}
-		return Div(Class("dtc-list"), Div(Class("dtc-item"), Text(msg)))
+		parts = append(parts, msg)
 	}
-	return Div(Class("dtc-list"), Div(Class("dtc-ok"), Text("No active faults")))
+	if !s.Charger.Stale() && (s.Charger.CommError || s.Charger.HardwareError || s.Charger.HighTempProt) {
+		parts = append(parts, "TSM2500")
+	}
+	if !s.Hyper.Stale() && s.Hyper.HasFault() {
+		parts = append(parts, fmt.Sprintf("X1 %d", s.Hyper.FaultCode))
+	}
+	if len(parts) == 0 {
+		return "Active fault"
+	}
+	out := parts[0]
+	for _, p := range parts[1:] {
+		out += " · " + p
+	}
+	return out
 }
 
 // PackSummary renders the collapsed Pack Health & Voltages summary strip.
@@ -811,14 +767,6 @@ func relayPill(label string, on bool) Node {
 		cls += " on"
 	}
 	return Span(Class(cls), Text(label))
-}
-
-func relayPillMIL(on bool) Node {
-	cls := "rpill"
-	if on {
-		cls += " on fault"
-	}
-	return Span(Class(cls), Text("Malfunction Indicator"))
 }
 
 func relayGroup(label string, pills ...Node) Node {

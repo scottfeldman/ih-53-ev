@@ -73,14 +73,45 @@ html, body {
 
 /* Top Bar */
 .top {
-  height: 64px;
-  display: flex; align-items: center; justify-content: space-between;
+  min-height: 64px;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  grid-template-areas: "left center right";
+  align-items: center;
   gap: 16px; padding: 0 20px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   position: sticky; top: 0; z-index: 20;
 }
-.top-left, .top-right { display: flex; align-items: center; gap: 14px; }
+.top-left, .top-right { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.top-left { grid-area: left; }
+.top-center { grid-area: center; display: flex; justify-content: center; min-width: 0; overflow: hidden; }
+.top-right { grid-area: right; justify-content: flex-end; }
+.fault-banner {
+  display: flex; align-items: center; gap: 8px;
+  max-width: 100%; min-width: 0;
+}
+.fault-banner-text {
+  font-size: 0.86rem; font-weight: 700; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.fault-banner.tone-fault .fault-banner-text { color: var(--fault); }
+body:has(.fault-banner.tone-fault)::after {
+  content: "";
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background:
+    linear-gradient(to right,
+      color-mix(in srgb, var(--fault) 78%, transparent) 0,
+      color-mix(in srgb, var(--fault) 42%, transparent) 22px,
+      transparent 110px),
+    linear-gradient(to left,
+      color-mix(in srgb, var(--fault) 78%, transparent) 0,
+      color-mix(in srgb, var(--fault) 42%, transparent) 22px,
+      transparent 110px);
+}
 .brand {
   margin: 0; font-size: 1.25rem; font-weight: 800;
   letter-spacing: 0.08em; white-space: nowrap;
@@ -170,9 +201,14 @@ html, body {
   border-radius: 20px;
   padding: 14px 8px;
   display: flex;
+  align-self: start;
+  position: sticky;
+  top: calc(64px + 18px);
+  height: calc(100vh - 64px - 36px);
 }
 .rail-inner {
   width: 100%;
+  height: 100%;
   display: flex; flex-direction: column; align-items: center;
   justify-content: space-between; gap: 8px;
 }
@@ -256,12 +292,13 @@ html, body {
 .exp-sum {
   list-style: none; cursor: pointer;
   padding: 15px 20px;
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
 }
 .exp-sum::-webkit-details-marker { display: none; }
 .exp-sum::after {
   content: "";
   width: 9px; height: 9px; flex-shrink: 0;
+  margin-top: 6px;
   border-right: 2px solid var(--muted);
   border-bottom: 2px solid var(--muted);
   transform: rotate(45deg);
@@ -283,6 +320,8 @@ html, body {
 .sum-right { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .sum-meta { font-size: 0.92rem; font-weight: 700; color: var(--muted); }
 .exp-card[open] .summary-pills { display: none; }
+.bms-sum { display: flex; flex-direction: column; gap: 8px; }
+.exp-card[open] .bms-sum-v { display: none; }
 
 .badge {
   padding: 3px 10px; border-radius: 999px;
@@ -358,15 +397,6 @@ html, body {
 }
 .rpill.on { background: var(--tint-ok); border-color: var(--accent); color: var(--accent); }
 .rpill.on.fault { background: var(--tint-fault); border-color: var(--fault); color: var(--fault); }
-.dtc-list { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
-.dtc-item {
-  padding: 8px 12px; border-radius: 10px;
-  background: var(--tint-fault); color: var(--text);
-  font-size: 0.95rem; font-weight: 700;
-}
-.dtc-ok { color: var(--muted); font-size: 0.92rem; font-weight: 700; padding: 4px 0; }
-
-.clear-form { display: flex; align-items: center; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
 .btn {
   min-height: 44px; padding: 10px 18px; border: 0; border-radius: 12px;
   font-size: 0.95rem; font-weight: 700; cursor: pointer; font-family: inherit;
@@ -529,6 +559,20 @@ html, body {
 .can-line.can-cols { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; }
 .can-dec { color: var(--can-dec); }
 .can-empty { color: var(--muted); font-size: 1.15rem; margin-top: 14px; }
+
+/* Keep the fault banner readable when the navbar is too narrow for a center slot. */
+@media (max-width: 1280px) {
+  .top {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "left right"
+      "center center";
+    row-gap: 8px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+  .top-center:not(:has(.fault-banner)) { display: none; }
+}
 
 /* Responsive fallback for smaller dev windows */
 @media (max-width: 1180px) {

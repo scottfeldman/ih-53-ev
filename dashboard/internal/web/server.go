@@ -11,18 +11,16 @@ import (
 	. "github.com/maragudk/gomponents"
 	. "github.com/maragudk/gomponents/html"
 
-	"github.com/sfeldma/ih-53-ev/dashboard/internal/orion"
 	"github.com/sfeldma/ih-53-ev/dashboard/internal/state"
 )
 
 type Server struct {
 	State *state.VehicleState
-	Orion *orion.Clearer
 	app   *fiber.App
 }
 
-func New(vs *state.VehicleState, oc *orion.Clearer) *Server {
-	s := &Server{State: vs, Orion: oc}
+func New(vs *state.VehicleState) *Server {
+	s := &Server{State: vs}
 	app := fiber.New(fiber.Config{
 		DisableStartupMessage: false,
 		AppName:               "IH-53 EV Dashboard",
@@ -52,8 +50,7 @@ func New(vs *state.VehicleState, oc *orion.Clearer) *Server {
 	app.Get("/partials/relays-detail", s.handleRelaysDetail)
 	app.Get("/partials/bms-sum", s.handleBMSSum)
 	app.Get("/partials/bms-detail", s.handleBMSDetail)
-	app.Get("/partials/faults-sum", s.handleFaultsSum)
-	app.Get("/partials/faults-detail", s.handleFaultsDetail)
+	app.Get("/partials/fault-banner", s.handleFaultBanner)
 	app.Get("/partials/pack-sum", s.handlePackSum)
 	app.Get("/partials/pack-detail", s.handlePackDetail)
 	app.Get("/partials/energy", s.handleEnergyPartial)
@@ -64,7 +61,6 @@ func New(vs *state.VehicleState, oc *orion.Clearer) *Server {
 	// Actions & assets
 	app.Post("/api/theme", s.handleThemeToggle)
 	app.Post("/api/pack-open", s.handlePackOpen)
-	app.Post("/api/clear-faults", s.handleClearFaults)
 	app.Post("/api/desktop", s.handleDesktop)
 	app.Get("/static/htmx.min.js", s.handleHTMX)
 
@@ -134,6 +130,7 @@ func (s *Server) handleCANView(c *fiber.Ctx) error {
 }
 
 func (s *Server) handleTopbar(c *fiber.Ctx) error      { return render(c, TopbarStatus(s.State.Snapshot())) }
+func (s *Server) handleFaultBanner(c *fiber.Ctx) error { return render(c, FaultBanner(s.State.Snapshot())) }
 func (s *Server) handlePowerRail(c *fiber.Ctx) error   { return render(c, PowerRail(s.State.Snapshot())) }
 func (s *Server) handleDrivePartial(c *fiber.Ctx) error { return render(c, DriveCluster(s.State.Snapshot())) }
 func (s *Server) handleSOCPartial(c *fiber.Ctx) error  { return render(c, SOCStrip(s.State.Snapshot())) }
@@ -145,8 +142,6 @@ func (s *Server) handleRelaysSum(c *fiber.Ctx) error    { return render(c, Relay
 func (s *Server) handleRelaysDetail(c *fiber.Ctx) error { return render(c, RelaysDetail(s.State.Snapshot())) }
 func (s *Server) handleBMSSum(c *fiber.Ctx) error       { return render(c, BMSSummary(s.State.Snapshot())) }
 func (s *Server) handleBMSDetail(c *fiber.Ctx) error    { return render(c, BMSDetail(s.State.Snapshot())) }
-func (s *Server) handleFaultsSum(c *fiber.Ctx) error    { return render(c, FaultsSummary(s.State.Snapshot())) }
-func (s *Server) handleFaultsDetail(c *fiber.Ctx) error { return render(c, FaultsDetail(s.State.Snapshot())) }
 func (s *Server) handlePackSum(c *fiber.Ctx) error     { return render(c, PackSummary(s.State.Snapshot())) }
 func (s *Server) handlePackDetail(c *fiber.Ctx) error  { return render(c, PackDetail(s.State.Snapshot())) }
 func (s *Server) handleEnergyPartial(c *fiber.Ctx) error { return render(c, EnergyState(s.State.Snapshot())) }
@@ -192,17 +187,6 @@ func (s *Server) handlePackOpen(c *fiber.Ctx) error {
 		MaxAge: 365 * 24 * 3600,
 	})
 	return c.SendStatus(http.StatusNoContent)
-}
-
-func (s *Server) handleClearFaults(c *fiber.Ctx) error {
-	confirm := c.FormValue("confirm")
-	if confirm != "yes" {
-		return c.Status(http.StatusBadRequest).SendString("confirm=yes required")
-	}
-	if s.Orion != nil {
-		s.Orion.RequestClearFaults()
-	}
-	return c.Redirect("/", http.StatusSeeOther)
 }
 
 func (s *Server) handleDesktop(c *fiber.Ctx) error {
@@ -287,6 +271,11 @@ func pageShell(title, active, theme string, snap state.Snapshot, view Node) Node
 						Attr("hx-trigger", "every 500ms"),
 						TopbarStatus(snap),
 					),
+				),
+				Div(ID("topbar-faults"), Class("top-center"),
+					Attr("hx-get", "/partials/fault-banner"),
+					Attr("hx-trigger", "every 500ms"),
+					FaultBanner(snap),
 				),
 				Div(Class("top-right"),
 					NavTabs(active, false),

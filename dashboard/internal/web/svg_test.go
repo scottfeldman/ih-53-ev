@@ -79,7 +79,7 @@ func TestDiagnoseJ1772States(t *testing.T) {
 func TestSPAPagesAndPartials(t *testing.T) {
 	vs := &state.VehicleState{}
 	vs.Demo()
-	srv := New(vs, nil)
+	srv := New(vs)
 
 	routes := []string{
 		"/", "/can", "/views/dash", "/views/can",
@@ -88,7 +88,7 @@ func TestSPAPagesAndPartials(t *testing.T) {
 		"/partials/motor-sum", "/partials/motor-detail",
 		"/partials/relays-sum", "/partials/relays-detail",
 		"/partials/bms-sum", "/partials/bms-detail",
-		"/partials/faults-sum", "/partials/faults-detail",
+		"/partials/fault-banner",
 		"/partials/pack-sum", "/partials/pack-detail",
 		"/partials/energy", "/partials/cells", "/partials/cell/0", "/partials/can",
 	}
@@ -126,14 +126,22 @@ func TestSPAPagesAndPartials(t *testing.T) {
 	motorAt := strings.Index(html, "MOTOR &amp; X1")
 	relaysAt := strings.Index(html, `class="card-label">RELAYS</span>`)
 	bmsAt := strings.Index(html, `class="card-label">BMS</span>`)
-	faultsAt := strings.Index(html, `class="card-label">FAULTS</span>`)
 	cellsAt := strings.Index(html, `id="cells-card"`)
-	if energyAt < 0 || motorAt < 0 || relaysAt < 0 || bmsAt < 0 || faultsAt < 0 || cellsAt < 0 ||
-		!(energyAt < motorAt && motorAt < bmsAt && bmsAt < relaysAt && relaysAt < faultsAt && faultsAt < cellsAt) {
-		t.Fatal("X1 and BMS should stack above relays and faults under the energy animation")
+	if energyAt < 0 || motorAt < 0 || relaysAt < 0 || bmsAt < 0 || cellsAt < 0 ||
+		!(energyAt < motorAt && motorAt < bmsAt && bmsAt < relaysAt && relaysAt < cellsAt) {
+		t.Fatal("X1 and BMS should stack beside relays under the energy animation")
 	}
-	if strings.Contains(html, "RELAYS &amp; FAULTS") {
-		t.Fatal("relays and faults should be separate panels")
+	if strings.Contains(html, `class="card-label">FAULTS</span>`) {
+		t.Fatal("faults should live in the navbar, not a dash panel")
+	}
+	if !strings.Contains(html, `id="topbar-faults"`) {
+		t.Fatal("navbar should keep a fault indication slot")
+	}
+	if strings.Contains(html, "No active faults") || strings.Contains(html, `class="fault-banner`) {
+		t.Fatal("healthy dash should hide the navbar fault banner")
+	}
+	if strings.Contains(html, "Clear Orion Faults") || strings.Contains(html, "/api/clear-faults") {
+		t.Fatal("dash should stay read-only for faults")
 	}
 
 	req = httptest.NewRequest(http.MethodGet, "/partials/relays-detail", nil)
@@ -172,17 +180,39 @@ func TestSPAPagesAndPartials(t *testing.T) {
 		}
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "/partials/faults-detail", nil)
+	req = httptest.NewRequest(http.MethodGet, "/partials/bms-sum", nil)
 	resp, err = srv.app.Test(req, -1)
 	if err != nil {
-		t.Fatalf("GET faults-detail: %v", err)
+		t.Fatalf("GET bms-sum: %v", err)
 	}
 	body, _ = io.ReadAll(resp.Body)
-	if strings.Contains(string(body), "see Orion utility") {
-		t.Fatal("faults detail should not defer DTCs to the utility")
+	bmsSum := string(body)
+	if !strings.Contains(bmsSum, `class="bms-sum"`) || !strings.Contains(bmsSum, `class="sum-meta tnum bms-sum-v"`) {
+		t.Fatalf("bms summary missing header voltage layout: %s", bmsSum)
 	}
-	if !strings.Contains(string(body), "Clear Orion Faults") || !strings.Contains(string(body), "Malfunction Indicator") {
-		t.Fatalf("faults detail missing DTC actions: %s", body)
+	if strings.Contains(bmsSum, "BMS 12V") {
+		t.Fatal("bms summary should keep the labeled 12V readout in the expanded body")
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/partials/fault-banner", nil)
+	resp, err = srv.app.Test(req, -1)
+	if err != nil {
+		t.Fatalf("GET fault-banner: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	banner := string(body)
+	if strings.TrimSpace(banner) != "" {
+		t.Fatalf("healthy fault banner should be empty: %s", banner)
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/clear-faults", strings.NewReader("confirm=yes"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err = srv.app.Test(req, -1)
+	if err != nil {
+		t.Fatalf("POST clear-faults: %v", err)
+	}
+	if resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("clear-faults should be gone, status=%d", resp.StatusCode)
 	}
 
 	req = httptest.NewRequest(http.MethodGet, "/partials/pack-detail", nil)
@@ -198,7 +228,7 @@ func TestSPAPagesAndPartials(t *testing.T) {
 	vsLow := &state.VehicleState{}
 	vsLow.Demo()
 	vsLow.UpdateOrion(func(o *state.OrionState) { o.SupplyV = 11.0 })
-	lowSrv := New(vsLow, nil)
+	lowSrv := New(vsLow)
 	req = httptest.NewRequest(http.MethodGet, "/partials/topbar", nil)
 	resp, err = lowSrv.app.Test(req, -1)
 	if err != nil {
@@ -241,7 +271,7 @@ func TestSPAPagesAndPartials(t *testing.T) {
 	}
 }
 
-func TestRelaysDetailShowsInterlockDTC(t *testing.T) {
+func TestFaultBannerShowsInterlockDTC(t *testing.T) {
 	vs := &state.VehicleState{}
 	vs.Demo()
 	vs.UpdateOrion(func(o *state.OrionState) {
@@ -250,8 +280,8 @@ func TestRelaysDetailShowsInterlockDTC(t *testing.T) {
 		o.FaultCount = 1
 		o.FaultsSeenAt = time.Now()
 	})
-	srv := New(vs, nil)
-	req := httptest.NewRequest(http.MethodGet, "/partials/faults-detail", nil)
+	srv := New(vs)
+	req := httptest.NewRequest(http.MethodGet, "/partials/fault-banner", nil)
 	resp, err := srv.app.Test(req, -1)
 	if err != nil {
 		t.Fatal(err)
@@ -261,8 +291,25 @@ func TestRelaysDetailShowsInterlockDTC(t *testing.T) {
 	if !strings.Contains(html, "P0ACA · Charge Interlock Fault") {
 		t.Fatalf("missing official interlock DTC text: %s", html)
 	}
-	if strings.Contains(html, "see Orion utility") {
-		t.Fatal("should not defer DTCs to the utility")
+	if strings.Contains(html, `class="badge tone-fault">FAULT<`) || strings.Contains(html, ">MIL<") {
+		t.Fatalf("fault banner should keep the left status pill as the only FAULT label: %s", html)
+	}
+	if strings.Contains(html, "see Orion utility") || strings.Contains(html, "Clear Orion Faults") {
+		t.Fatal("fault banner should stay read-only")
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/", nil)
+	resp, err = srv.app.Test(req, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	page := string(body)
+	if !strings.Contains(page, `class="fault-banner tone-fault"`) {
+		t.Fatal("faulted dash should render the navbar fault banner")
+	}
+	if !strings.Contains(page, "body:has(.fault-banner.tone-fault)::after") {
+		t.Fatal("faulted dash should tint the page edges red")
 	}
 }
 
@@ -275,7 +322,7 @@ func TestRelaysDetailKeyOffChargeContactors(t *testing.T) {
 		o.SeenAt = time.Now()
 		o.PackSeenAt = time.Now()
 	})
-	srv := New(vs, nil)
+	srv := New(vs)
 	req := httptest.NewRequest(http.MethodGet, "/partials/relays-detail", nil)
 	resp, err := srv.app.Test(req, -1)
 	if err != nil {
@@ -393,7 +440,7 @@ func TestPowerRailChargeScaleUsesLowCCL(t *testing.T) {
 func TestMotorSummaryOmitsTempsWhenX1Offline(t *testing.T) {
 	online := &state.VehicleState{}
 	online.Demo()
-	onlineSrv := New(online, nil)
+	onlineSrv := New(online)
 	req := httptest.NewRequest(http.MethodGet, "/partials/motor-sum", nil)
 	resp, err := onlineSrv.app.Test(req, -1)
 	if err != nil {
@@ -405,7 +452,7 @@ func TestMotorSummaryOmitsTempsWhenX1Offline(t *testing.T) {
 	}
 
 	offline := &state.VehicleState{}
-	offlineSrv := New(offline, nil)
+	offlineSrv := New(offline)
 	req = httptest.NewRequest(http.MethodGet, "/partials/motor-sum", nil)
 	resp, err = offlineSrv.app.Test(req, -1)
 	if err != nil {
