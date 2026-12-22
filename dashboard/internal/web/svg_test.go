@@ -4,6 +4,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -85,6 +87,8 @@ func TestSPAPagesAndPartials(t *testing.T) {
 		"/partials/charge-sum", "/partials/charge-flow",
 		"/partials/motor-sum", "/partials/motor-detail",
 		"/partials/relays-sum", "/partials/relays-detail",
+		"/partials/bms-sum", "/partials/bms-detail",
+		"/partials/faults-sum", "/partials/faults-detail",
 		"/partials/pack-sum", "/partials/pack-detail",
 		"/partials/energy", "/partials/cells", "/partials/cell/0", "/partials/can",
 	}
@@ -120,10 +124,16 @@ func TestSPAPagesAndPartials(t *testing.T) {
 	}
 	energyAt := strings.Index(html, `id="energy-card"`)
 	motorAt := strings.Index(html, "MOTOR &amp; X1")
-	relaysAt := strings.Index(html, "RELAYS &amp; FAULTS")
+	relaysAt := strings.Index(html, `class="card-label">RELAYS</span>`)
+	bmsAt := strings.Index(html, `class="card-label">BMS</span>`)
+	faultsAt := strings.Index(html, `class="card-label">FAULTS</span>`)
 	cellsAt := strings.Index(html, `id="cells-card"`)
-	if energyAt < 0 || motorAt < 0 || relaysAt < 0 || cellsAt < 0 || !(energyAt < motorAt && motorAt < relaysAt && relaysAt < cellsAt) {
-		t.Fatal("X1 and relays panels should sit under the energy animation")
+	if energyAt < 0 || motorAt < 0 || relaysAt < 0 || bmsAt < 0 || faultsAt < 0 || cellsAt < 0 ||
+		!(energyAt < motorAt && motorAt < relaysAt && relaysAt < bmsAt && bmsAt < faultsAt && faultsAt < cellsAt) {
+		t.Fatal("X1, relays, BMS, and faults panels should sit under the energy animation")
+	}
+	if strings.Contains(html, "RELAYS &amp; FAULTS") {
+		t.Fatal("relays and faults should be separate panels")
 	}
 
 	req = httptest.NewRequest(http.MethodGet, "/partials/relays-detail", nil)
@@ -132,13 +142,9 @@ func TestSPAPagesAndPartials(t *testing.T) {
 		t.Fatalf("GET relays-detail: %v", err)
 	}
 	body, _ = io.ReadAll(resp.Body)
-	if strings.Contains(string(body), "see Orion utility") {
-		t.Fatal("relays detail should not defer DTCs to the utility")
-	}
 	detail := string(body)
 	for _, want := range []string{
-		"BMS FLAGS", "RELAY STATUS", "VEHICLE",
-		"Always-On Power", "Ready Power", "Charge Power", "Charge Mode", "Malfunction Indicator",
+		"RELAY STATUS", "VEHICLE",
 		"Discharge Enable", "Charge Enable", "Charger Safety",
 		">K2<", ">K4<", ">T92<", ">K3<",
 	} {
@@ -148,6 +154,59 @@ func TestSPAPagesAndPartials(t *testing.T) {
 	}
 	if strings.Contains(detail, "DISCHARGE") || strings.Contains(detail, "READY IN") || strings.Contains(detail, "CHG SAFE") {
 		t.Fatal("relays detail should use full BMS signal names")
+	}
+	if strings.Contains(detail, "BMS 12V") || strings.Contains(detail, "Clear Orion Faults") || strings.Contains(detail, "Always-On Power") || strings.Contains(detail, "RELAY WORD") {
+		t.Fatal("relays detail should only show relay and contactor state")
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/partials/bms-detail", nil)
+	resp, err = srv.app.Test(req, -1)
+	if err != nil {
+		t.Fatalf("GET bms-detail: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	bms := string(body)
+	for _, want := range []string{"BMS FLAGS", "Always-On Power", "Ready Power", "Charge Power", "Charge Mode", "BMS 12V"} {
+		if !strings.Contains(bms, want) {
+			t.Fatalf("bms detail missing %q: %s", want, bms)
+		}
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/partials/faults-detail", nil)
+	resp, err = srv.app.Test(req, -1)
+	if err != nil {
+		t.Fatalf("GET faults-detail: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	if strings.Contains(string(body), "see Orion utility") {
+		t.Fatal("faults detail should not defer DTCs to the utility")
+	}
+	if !strings.Contains(string(body), "Clear Orion Faults") || !strings.Contains(string(body), "Malfunction Indicator") {
+		t.Fatalf("faults detail missing DTC actions: %s", body)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/partials/pack-detail", nil)
+	resp, err = srv.app.Test(req, -1)
+	if err != nil {
+		t.Fatalf("GET pack-detail: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	if strings.Contains(string(body), "BMS 12V") {
+		t.Fatal("pack detail should leave BMS 12V on the BMS panel")
+	}
+
+	vsLow := &state.VehicleState{}
+	vsLow.Demo()
+	vsLow.UpdateOrion(func(o *state.OrionState) { o.SupplyV = 11.0 })
+	lowSrv := New(vsLow, nil)
+	req = httptest.NewRequest(http.MethodGet, "/partials/topbar", nil)
+	resp, err = lowSrv.app.Test(req, -1)
+	if err != nil {
+		t.Fatalf("GET topbar: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	if strings.Contains(string(body), "12V") {
+		t.Fatalf("top bar should not duplicate BMS 12V: %s", body)
 	}
 	if strings.Contains(html, `id="pack-panel" class="exp-card" open=`) {
 		t.Fatal("pack panel should default collapsed")
@@ -189,7 +248,7 @@ func TestRelaysDetailShowsInterlockDTC(t *testing.T) {
 		o.FaultsSeenAt = time.Now()
 	})
 	srv := New(vs, nil)
-	req := httptest.NewRequest(http.MethodGet, "/partials/relays-detail", nil)
+	req := httptest.NewRequest(http.MethodGet, "/partials/faults-detail", nil)
 	resp, err := srv.app.Test(req, -1)
 	if err != nil {
 		t.Fatal(err)
@@ -222,9 +281,6 @@ func TestRelaysDetailKeyOffChargeContactors(t *testing.T) {
 	body, _ := io.ReadAll(resp.Body)
 	html := string(body)
 	for _, want := range []string{
-		`class="rpill on">Always-On Power<`,
-		`class="rpill">Ready Power<`,
-		`class="rpill on">Charge Power<`,
 		`class="rpill on">Discharge Enable<`,
 		`class="rpill on">Charge Enable<`,
 		`class="rpill on">Charger Safety<`,
@@ -236,5 +292,97 @@ func TestRelaysDetailKeyOffChargeContactors(t *testing.T) {
 		if !strings.Contains(html, want) {
 			t.Fatalf("key-off charge missing %s: %s", want, html)
 		}
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/partials/bms-detail", nil)
+	resp, err = srv.app.Test(req, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	bms := string(body)
+	for _, want := range []string{
+		`class="rpill on">Always-On Power<`,
+		`class="rpill">Ready Power<`,
+		`class="rpill on">Charge Power<`,
+	} {
+		if !strings.Contains(bms, want) {
+			t.Fatalf("key-off charge BMS missing %s: %s", want, bms)
+		}
+	}
+}
+
+func TestSOCBatterySVGScaleAndBolt(t *testing.T) {
+	render := func(pct float64, charging, stale bool) string {
+		t.Helper()
+		var b strings.Builder
+		if err := SOCBatterySVG(pct, charging, stale).Render(&b); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+
+	lowCharge := render(6, true, false)
+	if !strings.Contains(lowCharge, `fill="var(--fault)"`) {
+		t.Fatalf("6%% charging should keep low-SOC red: %s", lowCharge)
+	}
+	if !strings.Contains(lowCharge, `M55 10 L43 26`) {
+		t.Fatal("charging should keep the lightning bolt")
+	}
+
+	lowIdle := render(6, false, false)
+	if !strings.Contains(lowIdle, `fill="var(--fault)"`) {
+		t.Fatalf("6%% idle should be red: %s", lowIdle)
+	}
+	if strings.Contains(lowIdle, `M55 10 L43 26`) {
+		t.Fatal("idle battery should not show the charging bolt")
+	}
+
+	mid := render(15, true, false)
+	if !strings.Contains(mid, `fill="var(--warn)"`) {
+		t.Fatalf("15%% charging should stay amber: %s", mid)
+	}
+
+	ok := render(72, true, false)
+	if !strings.Contains(ok, `fill="var(--accent)"`) {
+		t.Fatalf("72%% charging should stay green: %s", ok)
+	}
+}
+
+func TestPowerRailChargeScaleUsesLowCCL(t *testing.T) {
+	now := time.Now()
+	barH := func(ccl, packA float64) float64 {
+		t.Helper()
+		s := state.Snapshot{Orion: state.OrionState{
+			PackV: 24, PackA: packA, CCL: ccl, DCL: 400,
+			SeenAt: now, PackSeenAt: now,
+		}}
+		var b strings.Builder
+		if err := PowerRail(s).Render(&b); err != nil {
+			t.Fatal(err)
+		}
+		m := regexp.MustCompile(`y="300.0" width="12" height="([0-9.]+)"[^>]*fill="var\(--pwr-chg\)"`).FindStringSubmatch(b.String())
+		if m == nil {
+			t.Fatalf("missing charge bar: %s", b.String())
+		}
+		h, err := strconv.ParseFloat(m[1], 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+
+	h9 := barH(9, -1.4)
+	h10 := barH(10, -1.4)
+	want9 := 1.4 / 9 * 276
+	want10 := 1.4 / 10 * 276
+	if h9 < want9-0.2 || h9 > want9+0.2 {
+		t.Fatalf("CCL 9 A bar height=%.1f want ~%.1f", h9, want9)
+	}
+	if h10 < want10-0.2 || h10 > want10+0.2 {
+		t.Fatalf("CCL 10 A bar height=%.1f want ~%.1f", h10, want10)
+	}
+	if h9 < h10 {
+		t.Fatalf("CCL 9 A bar %.1f should not shrink below CCL 10 A bar %.1f", h9, h10)
 	}
 }

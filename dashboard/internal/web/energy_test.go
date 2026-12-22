@@ -20,7 +20,7 @@ func TestDiagnoseEnergyModes(t *testing.T) {
 	}
 
 	idle := diagnoseEnergy(live())
-	if idle.Mode != energyIdle || idle.Badge != "IDLE" {
+	if idle.Mode != energyIdle || idle.Badge != "IDLE" || idle.Flowing {
 		t.Fatalf("idle got %+v", idle)
 	}
 
@@ -28,7 +28,7 @@ func TestDiagnoseEnergyModes(t *testing.T) {
 	drive.Orion.PackA = 80
 	drive.Hyper.MotorRPM = 1800
 	d := diagnoseEnergy(drive)
-	if d.Mode != energyDrive || !d.Moving {
+	if d.Mode != energyDrive || !d.Moving || !d.Flowing {
 		t.Fatalf("drive got %+v", d)
 	}
 
@@ -36,7 +36,7 @@ func TestDiagnoseEnergyModes(t *testing.T) {
 	regen.Orion.PackA = -25
 	regen.Hyper.MotorRPM = 1600
 	r := diagnoseEnergy(regen)
-	if r.Mode != energyRegen {
+	if r.Mode != energyRegen || !r.Flowing {
 		t.Fatalf("regen got %+v", r)
 	}
 
@@ -46,20 +46,30 @@ func TestDiagnoseEnergyModes(t *testing.T) {
 	chg.Orion.J1772SeenAt = now
 	chg.Hyper = state.HyperState{}
 	c := diagnoseEnergy(chg)
-	if c.Mode != energyCharge || !c.X1Offline {
+	if c.Mode != energyCharge || !c.X1Offline || !c.Flowing {
 		t.Fatalf("charge got %+v", c)
+	}
+
+	chgZero := live()
+	chgZero.Orion.PackA = 0
+	chgZero.Orion.J1772PlugState = 4
+	chgZero.Orion.J1772SeenAt = now
+	chgZero.Charger = state.ChargerState{Charging: true, SeenAt: now}
+	cz := diagnoseEnergy(chgZero)
+	if cz.Mode != energyCharge || cz.Flowing {
+		t.Fatalf("charge at 0 A got %+v", cz)
 	}
 
 	bench := live()
 	bench.Orion.PackA = -3
 	bench.Hyper = state.HyperState{} // X1 offline
 	b := diagnoseEnergy(bench)
-	if b.Mode != energyCharge {
+	if b.Mode != energyCharge || !b.Flowing {
 		t.Fatalf("bench charge got %+v", b)
 	}
 
 	stale := diagnoseEnergy(state.Snapshot{})
-	if stale.Badge != "NO DATA" || stale.Mode != energyIdle {
+	if stale.Badge != "NO DATA" || stale.Mode != energyIdle || stale.Flowing {
 		t.Fatalf("stale got %+v", stale)
 	}
 

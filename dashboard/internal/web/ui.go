@@ -71,9 +71,6 @@ func TopbarStatus(s state.Snapshot) Node {
 			dot("GPS", s.GPS.HasFix(), true),
 		),
 	}
-	if !s.Orion.Stale() && s.Orion.SupplyV > 0 && s.Orion.SupplyV < 11.5 {
-		parts = append(parts, Span(Class("status-pill warn"), Text(fmt.Sprintf("12V %.1fV", s.Orion.SupplyV))))
-	}
 	return Div(Class("top-status"), Group(parts))
 }
 
@@ -115,7 +112,7 @@ func DashView(s state.Snapshot, packOpen bool) Node {
 			PowerRail(s),
 		),
 
-		// Left column: Speedometer + RPM, SOC + Battery icon, overhead energy flow, X1 / relays
+		// Left column: Speedometer + RPM, SOC + Battery icon, overhead energy flow, X1 / relays / BMS / faults
 		Section(Class("col-left"),
 			Div(ID("drive-cluster"), Class("card drive-card"),
 				Attr("hx-get", "/partials/drive"),
@@ -160,6 +157,40 @@ func DashView(s state.Snapshot, packOpen bool) Node {
 							Attr("hx-get", "/partials/relays-detail"),
 							Attr("hx-trigger", "every 500ms"),
 							RelaysDetail(s),
+						),
+					),
+				),
+			),
+			Div(Class("diag-row"),
+				El("details", Class("exp-card"),
+					Summary(Class("exp-sum"),
+						Div(Class("exp-sum-inner"),
+							Attr("hx-get", "/partials/bms-sum"),
+							Attr("hx-trigger", "every 500ms"),
+							BMSSummary(s),
+						),
+					),
+					Div(Class("exp-body"),
+						Div(Class("exp-body-inner"),
+							Attr("hx-get", "/partials/bms-detail"),
+							Attr("hx-trigger", "every 500ms"),
+							BMSDetail(s),
+						),
+					),
+				),
+				El("details", Class("exp-card"),
+					Summary(Class("exp-sum"),
+						Div(Class("exp-sum-inner"),
+							Attr("hx-get", "/partials/faults-sum"),
+							Attr("hx-trigger", "every 500ms"),
+							FaultsSummary(s),
+						),
+					),
+					Div(Class("exp-body"),
+						Div(Class("exp-body-inner"),
+							Attr("hx-get", "/partials/faults-detail"),
+							Attr("hx-trigger", "every 500ms"),
+							FaultsDetail(s),
 						),
 					),
 				),
@@ -355,8 +386,104 @@ func MotorDetail(s state.Snapshot) Node {
 	)
 }
 
-// RelaysSummary renders the collapsed Orion relays & faults header.
+// RelaysSummary renders the collapsed Orion relay / contactor header.
 func RelaysSummary(s state.Snapshot) Node {
+	badge, tone := "OK", "ok"
+	if s.Orion.Stale() {
+		badge, tone = "NO DATA", "warn"
+	}
+	pills := []Node{}
+	if !s.Orion.PackStale() {
+		pills = append(pills,
+			relayPill("Discharge Enable", s.Orion.DischargeRelay()),
+			relayPill("Charge Enable", s.Orion.ChargeRelay()),
+			relayPill("Charger Safety", s.Orion.ChargerSafety()),
+		)
+	}
+	return Div(Class("sum-row"),
+		Div(Class("sum-title"),
+			Span(Class("card-label"), Text("RELAYS")),
+			Span(Class("badge tone-"+tone), Text(badge)),
+		),
+		Div(Class("pill-strip summary-pills"), Group(pills)),
+	)
+}
+
+// RelaysDetail renders expanded Orion relay outputs and inferred vehicle contactors.
+func RelaysDetail(s state.Snapshot) Node {
+	o := s.Orion
+	pst := o.PackStale()
+	return Div(Class("relays-detail"),
+		relayGroup("RELAY STATUS",
+			relayPill("Discharge Enable", !pst && o.DischargeRelay()),
+			relayPill("Charge Enable", !pst && o.ChargeRelay()),
+			relayPill("Charger Safety", !pst && o.ChargerSafety()),
+		),
+		relayGroup("VEHICLE",
+			relayPill("K2", !pst && o.K2Closed()),
+			relayPill("K4", !pst && o.K4Closed()),
+			relayPill("T92", !pst && o.T92Closed()),
+			relayPill("K3", !pst && o.K3Closed()),
+		),
+	)
+}
+
+// BMSSummary renders the collapsed Orion BMS header with the 12 V supply.
+func BMSSummary(s state.Snapshot) Node {
+	o := s.Orion
+	badge, tone := "OK", "ok"
+	meta := "—"
+	if o.Stale() {
+		badge, tone = "NO DATA", "warn"
+	} else {
+		meta = fmt.Sprintf("%.1f V", o.SupplyV)
+		if o.SupplyV > 0 && o.SupplyV < 11.5 {
+			badge, tone = "LOW 12V", "warn"
+		}
+	}
+	pills := []Node{}
+	if !o.PackStale() {
+		pills = append(pills,
+			relayPill("Always-On Power", o.AlwaysOn()),
+			relayPill("Ready Power", o.IsReadyInput()),
+			relayPill("Charge Power", o.IsChargingInput()),
+		)
+	}
+	return Div(Class("sum-row"),
+		Div(Class("sum-title"),
+			Span(Class("card-label"), Text("BMS")),
+			Span(Class("badge tone-"+tone), Text(badge)),
+		),
+		Div(Class("sum-right"),
+			Span(Class("sum-meta tnum"), Text(meta)),
+			Div(Class("pill-strip summary-pills"), Group(pills)),
+		),
+	)
+}
+
+// BMSDetail renders Orion BMS flags and the 12 V supply readout.
+func BMSDetail(s state.Snapshot) Node {
+	o := s.Orion
+	pst := o.PackStale()
+	supCls := ""
+	if !o.Stale() && o.SupplyV > 0 && o.SupplyV < 11.5 {
+		supCls = "val-warn"
+	}
+	return Div(Class("bms-detail"),
+		relayGroup("BMS FLAGS",
+			relayPill("Always-On Power", !pst && o.AlwaysOn()),
+			relayPill("Ready Power", !pst && o.IsReadyInput()),
+			relayPill("Charge Power", !pst && o.IsChargingInput()),
+			relayPill("Charge Mode", !pst && o.ChargeMode()),
+		),
+		Div(Class("kv-grid compact"),
+			kvItem("BMS 12V", fmtUnit(o.SupplyV, "V", 1, o.Stale()), supCls),
+		),
+	)
+}
+
+// FaultsSummary renders the collapsed Orion DTC / MIL header.
+func FaultsSummary(s state.Snapshot) Node {
 	badge, tone := "OK", "ok"
 	meta := ""
 	if s.Orion.Stale() {
@@ -370,62 +497,29 @@ func RelaysSummary(s state.Snapshot) Node {
 			}
 		}
 	}
-	pills := []Node{}
-	if !s.Orion.PackStale() {
-		pills = append(pills,
-			relayPill("Discharge Enable", s.Orion.DischargeRelay()),
-			relayPill("Charge Enable", s.Orion.ChargeRelay()),
-			relayPill("Charger Safety", s.Orion.ChargerSafety()),
-			relayPill("Charge Power", s.Orion.IsChargingInput()),
-		)
-	}
 	right := []Node{}
 	if meta != "" {
 		right = append(right, Span(Class("sum-meta"), Text(meta)))
 	}
-	right = append(right, Div(Class("pill-strip summary-pills"), Group(pills)))
+	if !s.Orion.PackStale() {
+		right = append(right, Div(Class("pill-strip summary-pills"), relayPillMIL(s.Orion.MILActive())))
+	}
 	return Div(Class("sum-row"),
 		Div(Class("sum-title"),
-			Span(Class("card-label"), Text("RELAYS & FAULTS")),
+			Span(Class("card-label"), Text("FAULTS")),
 			Span(Class("badge tone-"+tone), Text(badge)),
 		),
 		Div(Class("sum-right"), Group(right)),
 	)
 }
 
-// RelaysDetail renders expanded Orion 0x6B0 Relay_State bits, 12V supply, and DTC clear action.
-func RelaysDetail(s state.Snapshot) Node {
+// FaultsDetail renders Orion DTCs, MIL state, and the clear-faults action.
+func FaultsDetail(s state.Snapshot) Node {
 	o := s.Orion
 	pst := o.PackStale()
-	supCls := ""
-	if !o.Stale() && o.SupplyV > 0 && o.SupplyV < 11.5 {
-		supCls = "val-warn"
-	}
-
-	return Div(Class("relays-detail"),
-		relayGroup("BMS FLAGS",
-			relayPill("Always-On Power", !pst && o.AlwaysOn()),
-			relayPill("Ready Power", !pst && o.IsReadyInput()),
-			relayPill("Charge Power", !pst && o.IsChargingInput()),
-			relayPill("Charge Mode", !pst && o.ChargeMode()),
-			relayPillMIL(!pst && o.MILActive()),
-		),
-		relayGroup("RELAY STATUS",
-			relayPill("Discharge Enable", !pst && o.DischargeRelay()),
-			relayPill("Charge Enable", !pst && o.ChargeRelay()),
-			relayPill("Charger Safety", !pst && o.ChargerSafety()),
-		),
-		relayGroup("VEHICLE",
-			relayPill("K2", !pst && o.K2Closed()),
-			relayPill("K4", !pst && o.K4Closed()),
-			relayPill("T92", !pst && o.T92Closed()),
-			relayPill("K3", !pst && o.K3Closed()),
-		),
+	return Div(Class("faults-detail"),
+		Div(Class("pill-strip wrap"), relayPillMIL(!pst && o.MILActive())),
 		dtcBlock(o),
-		Div(Class("kv-grid compact"),
-			kvItem("BMS 12V", fmtUnit(o.SupplyV, "V", 1, o.Stale()), supCls),
-			kvItem("RELAY WORD", fmtHex16(o.RelayState, pst), ""),
-		),
 		Form(Method("post"), Action("/api/clear-faults"), Class("clear-form"),
 			Input(Type("hidden"), Name("confirm"), Value("yes")),
 			Button(Type("submit"), Class("btn danger sm"),
@@ -480,10 +574,6 @@ func PackSummary(s state.Snapshot) Node {
 func PackDetail(s state.Snapshot) Node {
 	o := s.Orion
 	st := o.Stale()
-	supCls := ""
-	if !st && o.SupplyV > 0 && o.SupplyV < 11.5 {
-		supCls = "val-warn"
-	}
 	return Div(Class("kv-grid four"),
 		kvItem("PACK AH", fmtUnit(o.PackAh, "Ah", 1, st), ""),
 		kvItem("DOD", fmtUnit(o.DODPct, "%", 1, st), ""),
@@ -492,7 +582,6 @@ func PackDetail(s state.Snapshot) Node {
 		kvItem("OPEN V", fmtUnit(o.PackOpenV, "V", 1, st), ""),
 		kvItem("SUMMED V", fmtUnit(o.PackSummedV, "V", 2, st), ""),
 		kvItem("PACK R", fmtUnit(o.PackResOhm*1000, "mΩ", 1, st), ""),
-		kvItem("BMS 12V", fmtUnit(o.SupplyV, "V", 1, st), supCls),
 	)
 }
 

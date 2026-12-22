@@ -29,7 +29,7 @@ func PowerRail(s state.Snapshot) Node {
 		dcl = 100
 	}
 	ccl := s.Orion.CCL
-	if ccl < 10 {
+	if ccl <= 0 {
 		ccl = 50
 	}
 
@@ -208,8 +208,6 @@ func SOCBatterySVG(pct float64, charging, stale bool) Node {
 	if stale {
 		fillColor = "var(--muted)"
 		p = 0
-	} else if charging {
-		fillColor = "var(--pwr-chg)"
 	} else if pct <= 10 {
 		fillColor = "var(--fault)"
 	} else if pct <= 20 {

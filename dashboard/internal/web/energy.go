@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	. "github.com/maragudk/gomponents"
@@ -26,6 +27,7 @@ type energyView struct {
 	Meta      string
 	DCDC      bool
 	Moving    bool
+	Flowing   bool
 	PackStale bool
 	X1Offline bool
 }
@@ -67,6 +69,7 @@ func diagnoseEnergy(s state.Snapshot) energyView {
 		PackStale: packStale,
 		DCDC:      !packStale && o.K4Closed(),
 		Moving:    motorSpin || (speedOK && mph >= 1),
+		Flowing:   !packStale && math.Abs(o.PackA) >= 0.05, // 0.0 A display
 		X1Offline: h.Stale(),
 	}
 	switch mode {
@@ -107,6 +110,9 @@ func EnergyState(s state.Snapshot) Node {
 	cls := "energy-state mode-" + string(v.Mode)
 	if v.DCDC {
 		cls += " dcdc-on"
+	}
+	if v.Flowing {
+		cls += " flowing"
 	}
 	if v.Moving {
 		cls += " moving"

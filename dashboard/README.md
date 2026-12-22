@@ -74,7 +74,7 @@ Export reference: [`Orion_CANBUS.dbc`](Orion_CANBUS.dbc). All messages must be *
 
 **Cell broadcast** (all 30 taps): Orion utility → CANBUS Settings → **Enable Battery Cell Broadcast** on CAN1, ID **`0x36`** (matches `canmap.yaml`). Each frame is one tap: ID, instant V, IR + shunt bit, open V, checksum. The main screen shows a **5×6** grid (modules × taps).
 
-Pack SOC uses the utility default (0.5% counts). Live pack / cell / J1772 values stay on the custom broadcasts. The dash **does** poll OBD2 Mode `$03` / `$07` about once a second so the Relays & Faults panel can show official DTC text such as **P0ACA · Charge Interlock Fault**. Unplug the CANdapter utility while the dash is polling; only one OBD2 client can talk to `0x7E3` at a time. If the dash sees another tool request `0x7E3` / `0x7DF`, it pauses polling for 2 s.
+Pack SOC uses the utility default (0.5% counts). Live pack / cell / J1772 values stay on the custom broadcasts. The dash **does** poll OBD2 Mode `$03` / `$07` about once a second so the Faults panel can show official DTC text such as **P0ACA · Charge Interlock Fault**. Unplug the CANdapter utility while the dash is polling; only one OBD2 client can talk to `0x7E3` at a time. If the dash sees another tool request `0x7E3` / `0x7DF`, it pauses polling for 2 s.
 
 ## HyPer X1 TPDOs
 

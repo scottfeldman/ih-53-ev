@@ -407,11 +407,11 @@ html, body {
   fill: var(--muted); font-size: 9px; font-weight: 700;
   text-anchor: middle;
 }
-.energy-card:has(.mode-drive) .ef-flow.ef-drive,
-.energy-card:has(.mode-regen) .ef-flow.ef-regen,
-.energy-card:has(.mode-charge) .ef-flow.ef-ac,
-.energy-card:has(.mode-charge) .ef-flow.ef-chg,
-.energy-card:has(.dcdc-on) .ef-flow.ef-lv {
+.energy-card:has(.mode-drive.flowing) .ef-flow.ef-drive,
+.energy-card:has(.mode-regen.flowing) .ef-flow.ef-regen,
+.energy-card:has(.mode-charge.flowing) .ef-flow.ef-ac,
+.energy-card:has(.mode-charge.flowing) .ef-flow.ef-chg,
+.energy-card:has(.dcdc-on.flowing) .ef-flow.ef-lv {
   opacity: 1;
   animation: ef-flow 0.7s linear infinite;
 }

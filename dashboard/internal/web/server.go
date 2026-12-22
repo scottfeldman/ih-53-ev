@@ -50,6 +50,10 @@ func New(vs *state.VehicleState, oc *orion.Clearer) *Server {
 	app.Get("/partials/motor-detail", s.handleMotorDetail)
 	app.Get("/partials/relays-sum", s.handleRelaysSum)
 	app.Get("/partials/relays-detail", s.handleRelaysDetail)
+	app.Get("/partials/bms-sum", s.handleBMSSum)
+	app.Get("/partials/bms-detail", s.handleBMSDetail)
+	app.Get("/partials/faults-sum", s.handleFaultsSum)
+	app.Get("/partials/faults-detail", s.handleFaultsDetail)
 	app.Get("/partials/pack-sum", s.handlePackSum)
 	app.Get("/partials/pack-detail", s.handlePackDetail)
 	app.Get("/partials/energy", s.handleEnergyPartial)
@@ -137,8 +141,12 @@ func (s *Server) handleChargeSum(c *fiber.Ctx) error   { return render(c, Charge
 func (s *Server) handleChargeFlow(c *fiber.Ctx) error  { return render(c, J1772Diagram(s.State.Snapshot())) }
 func (s *Server) handleMotorSum(c *fiber.Ctx) error    { return render(c, MotorSummary(s.State.Snapshot())) }
 func (s *Server) handleMotorDetail(c *fiber.Ctx) error { return render(c, MotorDetail(s.State.Snapshot())) }
-func (s *Server) handleRelaysSum(c *fiber.Ctx) error   { return render(c, RelaysSummary(s.State.Snapshot())) }
+func (s *Server) handleRelaysSum(c *fiber.Ctx) error    { return render(c, RelaysSummary(s.State.Snapshot())) }
 func (s *Server) handleRelaysDetail(c *fiber.Ctx) error { return render(c, RelaysDetail(s.State.Snapshot())) }
+func (s *Server) handleBMSSum(c *fiber.Ctx) error       { return render(c, BMSSummary(s.State.Snapshot())) }
+func (s *Server) handleBMSDetail(c *fiber.Ctx) error    { return render(c, BMSDetail(s.State.Snapshot())) }
+func (s *Server) handleFaultsSum(c *fiber.Ctx) error    { return render(c, FaultsSummary(s.State.Snapshot())) }
+func (s *Server) handleFaultsDetail(c *fiber.Ctx) error { return render(c, FaultsDetail(s.State.Snapshot())) }
 func (s *Server) handlePackSum(c *fiber.Ctx) error     { return render(c, PackSummary(s.State.Snapshot())) }
 func (s *Server) handlePackDetail(c *fiber.Ctx) error  { return render(c, PackDetail(s.State.Snapshot())) }
 func (s *Server) handleEnergyPartial(c *fiber.Ctx) error { return render(c, EnergyState(s.State.Snapshot())) }
