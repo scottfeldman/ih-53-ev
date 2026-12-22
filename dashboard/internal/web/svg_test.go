@@ -129,8 +129,8 @@ func TestSPAPagesAndPartials(t *testing.T) {
 	faultsAt := strings.Index(html, `class="card-label">FAULTS</span>`)
 	cellsAt := strings.Index(html, `id="cells-card"`)
 	if energyAt < 0 || motorAt < 0 || relaysAt < 0 || bmsAt < 0 || faultsAt < 0 || cellsAt < 0 ||
-		!(energyAt < motorAt && motorAt < relaysAt && relaysAt < bmsAt && bmsAt < faultsAt && faultsAt < cellsAt) {
-		t.Fatal("X1, relays, BMS, and faults panels should sit under the energy animation")
+		!(energyAt < motorAt && motorAt < bmsAt && bmsAt < relaysAt && relaysAt < faultsAt && faultsAt < cellsAt) {
+		t.Fatal("X1 and BMS should stack above relays and faults under the energy animation")
 	}
 	if strings.Contains(html, "RELAYS &amp; FAULTS") {
 		t.Fatal("relays and faults should be separate panels")
@@ -207,6 +207,9 @@ func TestSPAPagesAndPartials(t *testing.T) {
 	body, _ = io.ReadAll(resp.Body)
 	if strings.Contains(string(body), "12V") {
 		t.Fatalf("top bar should not duplicate BMS 12V: %s", body)
+	}
+	if !strings.Contains(string(body), ">TSM2500<") || strings.Contains(string(body), ">CHG<") {
+		t.Fatalf("top bar charger LED should be labeled TSM2500: %s", body)
 	}
 	if strings.Contains(html, `id="pack-panel" class="exp-card" open=`) {
 		t.Fatal("pack panel should default collapsed")

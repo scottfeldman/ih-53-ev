@@ -320,9 +320,13 @@ html, body {
 .j1772-callout.tone-fault { background: var(--tint-fault); border-color: var(--fault); color: var(--text); }
 
 /* Diagnostic Row & KV Grids */
-.diag-row {
+.diag-grid {
   display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
   align-items: start;
+}
+.diag-col {
+  display: flex; flex-direction: column; gap: 16px;
+  min-width: 0;
 }
 .kv-grid {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;
@@ -530,7 +534,7 @@ html, body {
 @media (max-width: 1180px) {
   .cockpit { grid-template-columns: 76px 1fr; }
   .col-right { grid-column: 1 / -1; }
-  .diag-row { grid-template-columns: 1fr; }
+  .diag-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 720px) {
   .cockpit { grid-template-columns: 1fr; }
