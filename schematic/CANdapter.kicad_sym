@@ -8,14 +8,15 @@
 		(on_board yes)
 		(in_pos_files yes)
 		(duplicate_pin_numbers_are_jumpers no)
-		(property "Reference" "CANdapter"
-			(at 0 0 0)
+		(property "Reference" "CANdapter1"
+			(at -4.318 -2.032 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Value" ""
@@ -104,9 +105,9 @@
 				)
 			)
 			(pin output line
-				(at -15.24 -15.24 0)
+				(at -8.89 -22.86 90)
 				(length 2.54)
-				(name "CAN_H"
+				(name "CAN_L"
 					(effects
 						(font
 							(size 1.27 1.27)
@@ -122,9 +123,9 @@
 				)
 			)
 			(pin output line
-				(at -15.24 -17.78 0)
+				(at -6.35 -22.86 90)
 				(length 2.54)
-				(name "CAN_L"
+				(name "CAN_H"
 					(effects
 						(font
 							(size 1.27 1.27)

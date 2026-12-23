@@ -76,7 +76,7 @@
 			)
 			(polyline
 				(pts
-					(xy 5.08 -8.89) (xy 5.08 -15.24)
+					(xy 3.81 -13.97) (xy 5.08 -15.24) (xy 6.35 -13.97)
 				)
 				(stroke
 					(width 0.254)
@@ -88,7 +88,7 @@
 			)
 			(polyline
 				(pts
-					(xy 3.81 -13.97) (xy 5.08 -15.24) (xy 6.35 -13.97)
+					(xy 5.08 -8.89) (xy 5.08 -15.24)
 				)
 				(stroke
 					(width 0.254)
@@ -111,7 +111,7 @@
 			(pin input line
 				(at -11.43 -6.35 0)
 				(length 2.54)
-				(name "A +5V"
+				(name "A_+5V"
 					(effects
 						(font
 							(size 1.27 1.27)
@@ -129,7 +129,7 @@
 			(pin input line
 				(at -11.43 -8.89 0)
 				(length 2.54)
-				(name "C GND"
+				(name "C_GND"
 					(effects
 						(font
 							(size 1.27 1.27)
@@ -147,7 +147,7 @@
 			(pin input line
 				(at -11.43 -11.43 0)
 				(length 2.54)
-				(name "D CH1"
+				(name "D_CH1"
 					(effects
 						(font
 							(size 1.27 1.27)
@@ -165,7 +165,7 @@
 			(pin input line
 				(at -11.43 -13.97 0)
 				(length 2.54)
-				(name "B CH2"
+				(name "B_CH2"
 					(effects
 						(font
 							(size 1.27 1.27)

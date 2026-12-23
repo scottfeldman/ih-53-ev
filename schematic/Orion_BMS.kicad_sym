@@ -158,18 +158,19 @@
 		(on_board yes)
 		(in_pos_files yes)
 		(duplicate_pin_numbers_are_jumpers no)
-		(property "Reference" "Orion BMS 2 I/O"
-			(at 16.002 10.668 0)
+		(property "Reference" "BMS-1"
+			(at 8.636 -29.972 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
-		(property "Value" ""
-			(at 0 0 0)
+		(property "Value" "Orion BMS 2"
+			(at 12.192 -32.258 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects

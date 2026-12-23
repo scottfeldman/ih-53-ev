@@ -165,7 +165,7 @@ func TestSPAPagesAndPartials(t *testing.T) {
 	for _, want := range []string{
 		"RELAY STATUS", "VEHICLE",
 		"Discharge Enable", "Charge Enable", "Charger Safety",
-		">K2<", ">K4<", ">T92<", ">K3<",
+		">K2<", ">K4<", ">K1<", ">K3<",
 	} {
 		if !strings.Contains(detail, want) {
 			t.Fatalf("relays detail missing %q: %s", want, detail)
@@ -347,7 +347,7 @@ func TestRelaysDetailKeyOffChargeContactors(t *testing.T) {
 		`class="rpill on">Charger Safety<`,
 		`class="rpill">K2<`,
 		`class="rpill on">K4<`,
-		`class="rpill on">T92<`,
+		`class="rpill on">K1<`,
 		`class="rpill">K3<`,
 	} {
 		if !strings.Contains(html, want) {

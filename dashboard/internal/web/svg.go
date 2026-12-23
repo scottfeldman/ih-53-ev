@@ -277,7 +277,7 @@ func diagnoseJ1772(s state.Snapshot) j1772Diag {
 		Stages: [5]j1772Stage{
 			{Name: "J1772 INLET", Detail: "CP / PP", Status: stIdle},
 			{Name: "ORION BMS", Detail: "NO DATA", Status: stIdle},
-			{Name: "T92 RELAY", Detail: "AC L1/L2", Status: stIdle},
+			{Name: "K1 RELAY", Detail: "AC L1/L2", Status: stIdle},
 			{Name: "TSM2500", Detail: "OFFLINE", Status: stIdle},
 			{Name: "HV PACK", Detail: "—", Status: stIdle},
 		},
@@ -324,7 +324,7 @@ func diagnoseJ1772(s state.Snapshot) j1772Diag {
 		case c.HighTempProt:
 			chargerFault = "TSM2500 over-temperature protection"
 		case c.InputVoltageErr:
-			chargerFault = "TSM2500 AC input voltage error (check L1/L2 & T92)"
+			chargerFault = "TSM2500 AC input voltage error (check L1/L2 & K1)"
 		case c.CommError:
 			chargerFault = "TSM2500 CAN comm timeout (check CAN1)"
 		case !c.BatteryConn:
@@ -389,7 +389,7 @@ func diagnoseJ1772(s state.Snapshot) j1772Diag {
 				d.CalloutTone = stFault
 			} else if hasRelays && !o.ChargerSafety() {
 				d.Stages[2].Status = stWarn
-				d.Callout = "State 4 (EVSE active), but T92 Charger Safety output is OFF — check BMS Charge Power (RAC02 12 V) and CCL."
+				d.Callout = "State 4 (EVSE active), but K1 Charger Safety output is OFF — check BMS Charge Power (RAC02 12 V) and CCL."
 				d.CalloutTone = stWarn
 			} else {
 				d.Stages[2].Status = stActive
@@ -405,7 +405,7 @@ func diagnoseJ1772(s state.Snapshot) j1772Diag {
 					d.CalloutTone = stActive
 				} else {
 					d.Stages[3].Status = stWarn
-					d.Callout = "State 4: EVSE active & T92 closed, waiting on TSM2500 CAN status (check charger AC/CAN1)."
+					d.Callout = "State 4: EVSE active & K1 closed, waiting on TSM2500 CAN status (check charger AC/CAN1)."
 					d.CalloutTone = stWarn
 				}
 			}
@@ -448,7 +448,7 @@ func diagnoseJ1772(s state.Snapshot) j1772Diag {
 		} else {
 			d.Stages[3].Detail = "NO CAN"
 			d.Stages[3].Status = stWarn
-			d.Callout = fmt.Sprintf("Pack charging at %.1f A (T92 Charger Safety %s, TSM2500 offline — bench supply?). Add 0x6B4 in Orion for J1772 states 0–4.",
+			d.Callout = fmt.Sprintf("Pack charging at %.1f A (K1 Charger Safety %s, TSM2500 offline — bench supply?). Add 0x6B4 in Orion for J1772 states 0–4.",
 				-o.PackA, onOff(hasRelays && o.ChargerSafety()))
 			d.CalloutTone = stActive
 		}
@@ -457,7 +457,7 @@ func diagnoseJ1772(s state.Snapshot) j1772Diag {
 		d.BadgeTone = stWarn
 		d.Stages[1].Status = stWarn
 		d.Stages[2].Status = stWarn
-		d.Callout = "Charge 12 V (RAC02) is present, but T92 Charger Safety is OFF — check CCL, faults, or pack full."
+		d.Callout = "Charge 12 V (RAC02) is present, but K1 Charger Safety is OFF — check CCL, faults, or pack full."
 		d.CalloutTone = stWarn
 	default:
 		d.Badge = "IDLE · ADD 0x6B4"

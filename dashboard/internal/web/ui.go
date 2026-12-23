@@ -407,7 +407,7 @@ func RelaysDetail(s state.Snapshot) Node {
 		relayGroup("VEHICLE",
 			relayPill("K2", !pst && o.K2Closed()),
 			relayPill("K4", !pst && o.K4Closed()),
-			relayPill("T92", !pst && o.T92Closed()),
+			relayPill("K1", !pst && o.T92Closed()),
 			relayPill("K3", !pst && o.K3Closed()),
 		),
 	)

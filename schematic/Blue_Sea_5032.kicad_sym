@@ -8,8 +8,8 @@
 		(on_board yes)
 		(in_pos_files yes)
 		(duplicate_pin_numbers_are_jumpers no)
-		(property "Reference" "C"
-			(at 0.254 -55.88 0)
+		(property "Reference" "Blue_Sea_5032"
+			(at 0 -55.88 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -482,6 +482,14 @@
 			)
 			(text "5A"
 				(at 3.556 -20.574 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(text "5A"
+				(at 3.556 -24.13 0)
 				(effects
 					(font
 						(size 1.27 1.27)
