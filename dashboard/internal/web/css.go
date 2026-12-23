@@ -396,6 +396,17 @@ body:has(.fault-banner.tone-fault)::after {
   border: 1px solid var(--border);
 }
 .rpill.on { background: var(--tint-ok); border-color: var(--accent); color: var(--accent); }
+.pill-strip.relay-vehicle {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: start;
+}
+.relay-item {
+  display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0;
+}
+.relay-fn {
+  color: var(--muted); font-size: 0.62rem; font-weight: 600;
+  line-height: 1.15; text-align: center;
+}
 .rpill.on.fault { background: var(--tint-fault); border-color: var(--fault); color: var(--fault); }
 .btn {
   min-height: 44px; padding: 10px 18px; border: 0; border-radius: 12px;

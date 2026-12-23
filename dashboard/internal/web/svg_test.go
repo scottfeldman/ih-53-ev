@@ -165,11 +165,16 @@ func TestSPAPagesAndPartials(t *testing.T) {
 	for _, want := range []string{
 		"RELAY STATUS", "VEHICLE",
 		"Discharge Enable", "Charge Enable", "Charger Safety",
-		">K2<", ">K4<", ">K1<", ">K3<",
+		">K1<", ">K2<", ">K3<", ">K4<",
+		">Charger AC<", ">Precharge<", ">Switched 12V<", ">DC-DC key<",
 	} {
 		if !strings.Contains(detail, want) {
 			t.Fatalf("relays detail missing %q: %s", want, detail)
 		}
+	}
+	k1, k2, k3, k4 := strings.Index(detail, ">K1<"), strings.Index(detail, ">K2<"), strings.Index(detail, ">K3<"), strings.Index(detail, ">K4<")
+	if !(k1 < k2 && k2 < k3 && k3 < k4) {
+		t.Fatalf("vehicle relays should be in order K1, K2, K3, K4: %s", detail)
 	}
 	if strings.Contains(detail, "DISCHARGE") || strings.Contains(detail, "READY IN") || strings.Contains(detail, "CHG SAFE") {
 		t.Fatal("relays detail should use full BMS signal names")

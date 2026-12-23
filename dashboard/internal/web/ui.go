@@ -404,11 +404,14 @@ func RelaysDetail(s state.Snapshot) Node {
 			relayPill("Charge Enable", !pst && o.ChargeRelay()),
 			relayPill("Charger Safety", !pst && o.ChargerSafety()),
 		),
-		relayGroup("VEHICLE",
-			relayPill("K2", !pst && o.K2Closed()),
-			relayPill("K4", !pst && o.K4Closed()),
-			relayPill("K1", !pst && o.T92Closed()),
-			relayPill("K3", !pst && o.K3Closed()),
+		Div(Class("relay-group"),
+			Div(Class("relay-group-label"), Text("VEHICLE")),
+			Div(Class("pill-strip wrap relay-vehicle"),
+				relayItem("K1", "Charger AC", !pst && o.T92Closed()),
+				relayItem("K2", "Precharge", !pst && o.K2Closed()),
+				relayItem("K3", "Switched 12V", !pst && o.K3Closed()),
+				relayItem("K4", "DC-DC key", !pst && o.K4Closed()),
+			),
 		),
 	)
 }
@@ -767,6 +770,14 @@ func relayPill(label string, on bool) Node {
 		cls += " on"
 	}
 	return Span(Class(cls), Text(label))
+}
+
+// relayItem is a relay pill with a short caption naming what it controls.
+func relayItem(label, controls string, on bool) Node {
+	return Div(Class("relay-item"),
+		relayPill(label, on),
+		Span(Class("relay-fn"), Text(controls)),
+	)
 }
 
 func relayGroup(label string, pills ...Node) Node {
