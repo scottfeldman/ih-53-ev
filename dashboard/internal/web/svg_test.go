@@ -483,3 +483,47 @@ func TestMotorSummaryOmitsTempsWhenX1Offline(t *testing.T) {
 		t.Fatalf("offline motor summary should omit the temp placeholder: %s", html)
 	}
 }
+
+func TestGPSDotFollowsReceiverOutput(t *testing.T) {
+	vs := &state.VehicleState{}
+	srv := New(vs)
+	get := func(path string) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		resp, err := srv.app.Test(req, -1)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		return string(body)
+	}
+
+	html := get("/partials/topbar")
+	if !strings.Contains(html, `class="dot idle"></span>GPS`) {
+		t.Fatalf("GPS dot should be off with no receiver: %s", html)
+	}
+
+	vs.UpdateGPS(func(g *state.GPSState) {
+		g.Connected = true
+		g.FixMode = 1
+		g.Satellites = 2
+		g.SeenAt = time.Now()
+	})
+	html = get("/partials/topbar")
+	if !strings.Contains(html, `class="dot ok"></span>GPS`) {
+		t.Fatalf("GPS dot should be on while the receiver is reporting: %s", html)
+	}
+	html = get("/partials/drive")
+	if !strings.Contains(html, "GPS NO FIX") {
+		t.Fatalf("speed panel should show GPS status when there is no fix: %s", html)
+	}
+
+	vs.UpdateGPS(func(g *state.GPSState) {
+		g.FixMode = 3
+		g.SeenAt = time.Now()
+	})
+	html = get("/partials/drive")
+	if strings.Contains(html, "GPS") {
+		t.Fatalf("speed panel should hide GPS status when GPS speed is working: %s", html)
+	}
+}

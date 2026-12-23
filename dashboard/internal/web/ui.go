@@ -69,7 +69,7 @@ func TopbarStatus(s state.Snapshot) Node {
 			dot("BMS", !s.Orion.Stale(), false),
 			dot("TSM2500", !s.Charger.Stale(), true),
 			dot("X1", !s.Hyper.Stale(), true),
-			dot("GPS", s.GPS.HasFix(), true),
+			dot("GPS", !s.GPS.Stale(), true),
 		),
 	}
 	return Div(Class("top-status"), Group(parts))
@@ -222,18 +222,18 @@ func DriveCluster(s state.Snapshot) Node {
 		speedCls = "speed-val"
 	}
 
-	srcBadge := "SPEED TBD"
-	srcCls := "src-pill"
-	switch src {
-	case "GPS":
-		srcBadge = fmt.Sprintf("GPS · %d SAT", s.GPS.Satellites)
-		srcCls = "src-pill ok"
-	case "X1":
-		srcBadge = "HYPER X1"
-		srcCls = "src-pill ok"
-	default:
-		if !s.GPS.Stale() {
-			srcBadge = fmt.Sprintf("GPS NO FIX · %d SAT", s.GPS.Satellites)
+	// A GPS fix needs no badge. Otherwise say why GPS speed is unavailable.
+	srcBadge, srcCls := "", ""
+	if src != "GPS" {
+		srcCls = "src-pill"
+		switch {
+		case s.GPS.Stale():
+			srcBadge = "GPS OFFLINE"
+		default:
+			srcBadge = "GPS NO FIX"
+		}
+		if src == "X1" {
+			srcBadge += " · HYPER X1"
 		}
 	}
 
@@ -250,7 +250,7 @@ func DriveCluster(s state.Snapshot) Node {
 		Div(Class("speedo-pane"),
 			Div(Class("speedo-top"),
 				Span(Class("card-label"), Text("SPEED")),
-				Span(Class(srcCls), Text(srcBadge)),
+				If(srcBadge != "", Span(Class(srcCls), Text(srcBadge))),
 			),
 			Div(Class("speed-hero"),
 				Span(Class(speedCls), Text(speedText)),
