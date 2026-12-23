@@ -36,6 +36,7 @@ func NavTabs(active string, oob bool) Node {
 	attrs = append(attrs,
 		tab("/views/dash", "/", "Dash", "dash"),
 		tab("/views/can", "/can", "CAN", "can"),
+		tab("/views/schematic", "/schematic", "Schematic", "schematic"),
 	)
 	return Div(attrs...)
 }

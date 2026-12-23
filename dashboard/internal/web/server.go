@@ -3,7 +3,9 @@ package web
 import (
 	"log"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 
 	"github.com/gofiber/fiber/v2"
@@ -15,12 +17,13 @@ import (
 )
 
 type Server struct {
-	State *state.VehicleState
-	app   *fiber.App
+	State        *state.VehicleState
+	app          *fiber.App
+	schematicPDF string
 }
 
 func New(vs *state.VehicleState) *Server {
-	s := &Server{State: vs}
+	s := &Server{State: vs, schematicPDF: findSchematicPDF()}
 	app := fiber.New(fiber.Config{
 		DisableStartupMessage: false,
 		AppName:               "IH-53 EV Dashboard",
@@ -32,10 +35,12 @@ func New(vs *state.VehicleState) *Server {
 	// Full-page SPA shell routes
 	app.Get("/", s.handleDashPage)
 	app.Get("/can", s.handleCANPage)
+	app.Get("/schematic", s.handleSchematicPage)
 
 	// HTMX SPA view swaps (swaps #app-view + OOB #nav-tabs)
 	app.Get("/views/dash", s.handleDashView)
 	app.Get("/views/can", s.handleCANView)
+	app.Get("/views/schematic", s.handleSchematicView)
 
 	// Targeted HTMX polling partials
 	app.Get("/partials/topbar", s.handleTopbar)
@@ -64,6 +69,7 @@ func New(vs *state.VehicleState) *Server {
 	app.Post("/api/desktop", s.handleDesktop)
 	app.Get("/api/health", s.handleHealth)
 	app.Get("/static/htmx.min.js", s.handleHTMX)
+	app.Get("/schematic.pdf", s.handleSchematicPDF)
 
 	s.app = app
 	return s
@@ -128,6 +134,66 @@ func (s *Server) handleDashView(c *fiber.Ctx) error {
 func (s *Server) handleCANView(c *fiber.Ctx) error {
 	frames, total, hz := s.State.CANDump()
 	return render(c, NavTabs("can", true), CANDump(frames, total, hz, true))
+}
+
+func (s *Server) handleSchematicPage(c *fiber.Ctx) error {
+	snap := s.State.Snapshot()
+	return render(c, pageShell("Schematic", "schematic", currentTheme(c), snap, SchematicView(s.schematicPDF != "")))
+}
+
+func (s *Server) handleSchematicView(c *fiber.Ctx) error {
+	return render(c, NavTabs("schematic", true), SchematicView(s.schematicPDF != ""))
+}
+
+func (s *Server) handleSchematicPDF(c *fiber.Ctx) error {
+	if s.schematicPDF == "" {
+		return c.SendStatus(http.StatusNotFound)
+	}
+	c.Set("Content-Type", "application/pdf")
+	c.Set("Content-Disposition", "inline; filename=\"IH53EV_schematic.pdf\"")
+	c.Set("Cache-Control", "no-cache")
+	return c.SendFile(s.schematicPDF, false)
+}
+
+// findSchematicPDF locates the exported schematic PDF in the repo's schematic
+// directory, looking beside the binary and in each parent of the working directory.
+func findSchematicPDF() string {
+	var dirs []string
+	if exe, err := os.Executable(); err == nil {
+		dirs = append(dirs, filepath.Join(filepath.Dir(exe), "..", "schematic"))
+	}
+	if wd, err := os.Getwd(); err == nil {
+		for d := wd; ; d = filepath.Dir(d) {
+			dirs = append(dirs, filepath.Join(d, "schematic"))
+			if filepath.Dir(d) == d {
+				break
+			}
+		}
+	}
+	for _, name := range []string{"IH53EV_schematic.pdf", "ih-53-ev.pdf"} {
+		for _, d := range dirs {
+			p := filepath.Join(d, name)
+			if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() {
+				return p
+			}
+		}
+	}
+	return ""
+}
+
+// SchematicView shows the exported schematic PDF in the browser's PDF viewer.
+func SchematicView(available bool) Node {
+	if !available {
+		return Div(Class("schematic-view"),
+			P(Class("note"), Text("Schematic PDF not found (schematic/IH53EV_schematic.pdf).")),
+		)
+	}
+	return Div(Class("schematic-view"),
+		El("iframe", Class("schematic-pdf"),
+			Src("/schematic.pdf#navpanes=0&view=Fit"),
+			Title("Vehicle schematic"),
+		),
+	)
 }
 
 func (s *Server) handleTopbar(c *fiber.Ctx) error      { return render(c, TopbarStatus(s.State.Snapshot())) }

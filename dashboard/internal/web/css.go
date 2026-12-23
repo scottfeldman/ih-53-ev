@@ -547,6 +547,11 @@ body:has(.fault-banner.tone-fault)::after {
 }
 
 /* CAN Monitor View */
+.schematic-view { padding: 0; }
+.schematic-pdf {
+  display: block; width: 100%; height: calc(100vh - 65px);
+  border: 0; background: #ffffff;
+}
 .can-view { padding: 18px 20px; }
 .can-card { padding: 18px 22px; }
 .can-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
