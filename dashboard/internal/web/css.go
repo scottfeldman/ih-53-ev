@@ -560,6 +560,44 @@ body:has(.fault-banner.tone-fault)::after {
 .can-dec { color: var(--can-dec); }
 .can-empty { color: var(--muted); font-size: 1.15rem; margin-top: 14px; }
 
+/* Lost connection to the dashboard server */
+body.dash-lost .top,
+body.dash-lost .app-view,
+body.dash-lost .cell-pop { display: none; }
+body.dash-lost,
+body.dash-lost *,
+body.dash-lost *::before,
+body.dash-lost *::after {
+  animation: none !important;
+  transition: none !important;
+}
+body.dash-lost::after { display: none; }
+.conn-lost {
+  position: fixed; inset: 0; z-index: 100;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px;
+  background: var(--bg);
+}
+.conn-lost[hidden] { display: none; }
+.conn-lost-card {
+  width: min(560px, 100%);
+  padding: 36px 40px;
+  border-radius: 20px;
+  background: var(--card);
+  border: 1px solid var(--border-hi);
+  box-shadow: var(--shadow);
+  text-align: center;
+}
+.conn-lost-brand {
+  font-size: 1rem; font-weight: 800; letter-spacing: 0.08em; color: var(--muted);
+}
+.conn-lost-title {
+  margin: 14px 0 10px;
+  font-size: 2.2rem; font-weight: 800; color: var(--warn);
+}
+.conn-lost-text { margin: 0; font-size: 1.15rem; font-weight: 600; color: var(--text); }
+.conn-lost-status { margin: 18px 0 0; font-size: 1rem; font-weight: 600; color: var(--muted); }
+
 /* Keep the fault banner readable when the navbar is too narrow for a center slot. */
 @media (max-width: 1280px) {
   .top {

@@ -122,6 +122,17 @@ func TestSPAPagesAndPartials(t *testing.T) {
 	if !strings.Contains(html, `id="pack-panel"`) {
 		t.Fatal("missing pack-panel")
 	}
+	if !strings.Contains(html, `id="conn-lost"`) || !strings.Contains(html, "Lost connection") || !strings.Contains(html, `fetch("/api/health"`) {
+		t.Fatal("page should carry the lost-connection overlay and health probe")
+	}
+	healthReq := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+	healthResp, err := srv.app.Test(healthReq, -1)
+	if err != nil {
+		t.Fatalf("GET /api/health: %v", err)
+	}
+	if healthResp.StatusCode != http.StatusNoContent {
+		t.Fatalf("GET /api/health status=%d", healthResp.StatusCode)
+	}
 	energyAt := strings.Index(html, `id="energy-card"`)
 	motorAt := strings.Index(html, "MOTOR &amp; X1")
 	relaysAt := strings.Index(html, `class="card-label">RELAYS</span>`)

@@ -62,6 +62,7 @@ func New(vs *state.VehicleState) *Server {
 	app.Post("/api/theme", s.handleThemeToggle)
 	app.Post("/api/pack-open", s.handlePackOpen)
 	app.Post("/api/desktop", s.handleDesktop)
+	app.Get("/api/health", s.handleHealth)
 	app.Get("/static/htmx.min.js", s.handleHTMX)
 
 	s.app = app
@@ -202,6 +203,11 @@ func (s *Server) handleDesktop(c *fiber.Ctx) error {
 	return c.SendStatus(http.StatusNoContent)
 }
 
+func (s *Server) handleHealth(c *fiber.Ctx) error {
+	c.Set("Cache-Control", "no-store")
+	return c.SendStatus(http.StatusNoContent)
+}
+
 func (s *Server) handleHTMX(c *fiber.Ctx) error {
 	c.Set("Content-Type", "application/javascript")
 	return c.SendString(htmxMinJS)
@@ -243,6 +249,68 @@ const cellPopupGlueJS = `
   document.body.addEventListener("htmx:afterSwap", function (e) {
     if (e.detail.target && e.detail.target.id === "cell-pop" && anchorRect) place(anchorRect);
   });
+})();
+`
+
+// Watches the dashboard server. When it stops answering, the page is covered by
+// #conn-lost and animations stop. The page keeps probing and reloads once the server is back.
+const connWatchJS = `
+(function () {
+  var PROBE_MS = 1000, RETRY_MS = 600, TIMEOUT_MS = 1500, FAILS_TO_LOST = 2;
+  var fails = 0, lost = false, timer = null, inflight = false;
+  function overlay() { return document.getElementById("conn-lost"); }
+  function setStatus(text) {
+    var el = document.getElementById("conn-lost-status");
+    if (el) el.textContent = text;
+  }
+  function markLost() {
+    if (lost) return;
+    lost = true;
+    document.body.classList.add("dash-lost");
+    var o = overlay();
+    if (o) o.hidden = false;
+    setStatus("Waiting for the dashboard server…");
+  }
+  function schedule(ms) {
+    clearTimeout(timer);
+    timer = setTimeout(probe, ms);
+  }
+  function probe() {
+    if (inflight) return;
+    inflight = true;
+    var ctl = new AbortController();
+    var to = setTimeout(function () { ctl.abort(); }, TIMEOUT_MS);
+    fetch("/api/health", { cache: "no-store", signal: ctl.signal })
+      .then(function (r) {
+        if (!r.ok) throw new Error("status " + r.status);
+        fails = 0;
+        if (lost) {
+          setStatus("Dashboard is back. Reloading…");
+          location.reload();
+          return;
+        }
+        schedule(PROBE_MS);
+      })
+      .catch(function () {
+        fails++;
+        if (fails >= FAILS_TO_LOST) markLost();
+        schedule(lost ? PROBE_MS : RETRY_MS);
+      })
+      .then(function () {
+        clearTimeout(to);
+        inflight = false;
+      });
+  }
+  document.body.addEventListener("htmx:sendError", function () {
+    if (!lost) schedule(0);
+  });
+  document.body.addEventListener("htmx:beforeRequest", function (e) {
+    if (lost) e.preventDefault();
+  });
+  window.addEventListener("pageshow", function (e) {
+    if (e.persisted) schedule(0);
+  });
+  schedule(PROBE_MS);
 })();
 `
 
@@ -299,7 +367,16 @@ func pageShell(title, active, theme string, snap state.Snapshot, view Node) Node
 			),
 			Main(ID("app-view"), Class("app-view"), view),
 			Div(ID("cell-pop"), Class("cell-pop"), Attr("hidden", "hidden")),
+			Div(ID("conn-lost"), Class("conn-lost"), Attr("hidden", "hidden"), Attr("role", "alert"),
+				Div(Class("conn-lost-card"),
+					Div(Class("conn-lost-brand"), Text("IH-53 EV")),
+					H2(Class("conn-lost-title"), Text("Lost connection")),
+					P(Class("conn-lost-text"), Text("The dashboard server is not responding.")),
+					P(ID("conn-lost-status"), Class("conn-lost-status"), Text("Waiting for the dashboard server…")),
+				),
+			),
 			Script(Raw(cellPopupGlueJS)),
+			Script(Raw(connWatchJS)),
 		),
 	)
 }
