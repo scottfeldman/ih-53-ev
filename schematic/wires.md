@@ -242,12 +242,14 @@ Ignition / inertia (coil side of K3). No factory harness; **red** = switched 12 
 
 Dash **Instruments** (SW5) is Always_Hot, not this ignition chain — see §11.
 
-K4 is **Omron G9EJ-1-E-UVD DC12** (schematic value). Coil is 12 V continuous on the READY rail (TXL), 100 mA / 1.2 W, on terminals **3** and **4**. Coil has no polarity. Contacts close pack + onto the DCIS key (HV, signal current). Polarized contacts: pack + on terminal **1 (+)**, key on terminal **2 (−)**. 0.250″ QC. Top view on the Omron drawing: coil is the pair with the rectangle, contacts are the pair marked (+) and (−).
+K4 is **Omron G9EJ-1-E-UVD DC12** (schematic value). Coil is 12 V, 100 mA / 1.2 W, on terminals **3** and **4**: **Always_On_Power** on pin 4 and **DISCHARGE_enable** pin 7 on pin 3. K4 closes whenever Orion is sinking DISCHARGE_enable, so the DC-DC charges BT1 while the main pack is charging or the key switch is on. It no longer waits for READY. Coil has no polarity. Contacts close pack + onto the DCIS key (HV, signal current). Polarized contacts: pack + on terminal **1 (+)**, key on terminal **2 (−)**. 0.250″ QC. Top view on the Omron drawing: coil is the pair with the rectangle, contacts are the pair marked (+) and (−).
 
 | ID | Size / type | Color | End A | A termination | End B | B termination |
 | --- | --- | --- | --- | --- | --- | --- |
-| 12-K4C | 18 AWG TXL (unlabeled) | black | K4 pin 3 | G9EJ coil QC | chassis GND | ring to chassis |
-| 12-K4S | 18 AWG CWHMIO | **blue** (READY, pin 2) | K4 pin 4 | G9EJ coil QC | READY net (WP-R3) | see §7 |
+| 12-K4C | 18 AWG CWHMIO | **blue/white** (DISCHARGE_enable, pin 7) | K4 pin 3 | G9EJ coil QC | DISCHARGE_enable net (WP-R4) | see §7 |
+| 12-K4S | 18 AWG CWHMIO | **green** (Always_On, pin 1) | K4 pin 4 | G9EJ coil QC | Always_On net (WP-R2) | see §7 |
+
+K2 (83 mA) and K4 (100 mA) now share Orion pin 7. With READY up, pin 7 sinks about **183 mA** at 12 V, well inside its **500 mA** continuous rating. With READY off, only K4 is on it (100 mA).
 
 ---
 
@@ -265,24 +267,24 @@ RAC02 has no colored pigtail. **Orion CWHMIO 18 AWG colors carry** onto the T92 
 
 ## 7. Delphi Weather Pack 4 (12 V / BMS bulkhead)
 
-4-way Weather Pack between the Blue Sea / K2 side and the Orion / CAN-isolator side. **Orion 18 AWG CWHMIO colors carry through both housings.** Schematic pin order is top → bottom.
+4-way Weather Pack between the Blue Sea / K2 side and the Orion side. **Orion 18 AWG CWHMIO colors carry through both housings.** Schematic pin order is top → bottom.
 
-**Right housing (BMS / isolator) — Orion pigtail side**
+**Right housing (BMS) — Orion pigtail side**
 
 | ID | Size / type | Color | Weather Pack pin | End B | B termination |
 | --- | --- | --- | --- | --- | --- |
-| WP-R1 | 18 AWG CWHMIO | **black** (Ground, pin 12; verify) | right pin 1 (top) | BB CANOP **GND** *and* Orion **Ground** pin 12 | isolator / TE 1376360-1 pin 12 |
-| WP-R2 | 18 AWG CWHMIO | **green** (Always_On, pin 1) | right pin 2 | Orion **Always_On_Power** pin 1 | TE 1376360-1 pin 1 |
-| WP-R3 | 18 AWG CWHMIO | **blue** (READY, pin 2) | right pin 3 | Orion **READY_Power** pin 2 *and* BB CANOP **12V+** *and* K4 pin 4 | TE 1376360-1 pin 2 / isolator / G9EJ coil |
-| WP-R4 | 18 AWG CWHMIO | **blue/white** (DISCHARGE_enable, pin 7) | right pin 4 (bottom) | Orion **DISCHARGE_enable** pin 7 | TE 1376360-1 pin 7 |
+| WP-R1 | 18 AWG CWHMIO | **black** (Ground, pin 12; verify) | right pin 1 (top) | Orion **Ground** pin 12 | TE 1376360-1 pin 12 |
+| WP-R2 | 18 AWG CWHMIO | **green** (Always_On, pin 1) | right pin 2 | Orion **Always_On_Power** pin 1 *and* K4 pin 4 | TE 1376360-1 pin 1 / G9EJ coil |
+| WP-R3 | 18 AWG CWHMIO | **blue** (READY, pin 2) | right pin 3 | Orion **READY_Power** pin 2 | TE 1376360-1 pin 2 |
+| WP-R4 | 18 AWG CWHMIO | **blue/white** (DISCHARGE_enable, pin 7) | right pin 4 (bottom) | Orion **DISCHARGE_enable** pin 7 *and* K4 pin 3 | TE 1376360-1 pin 7 / G9EJ coil |
 
 **Left housing (fuse block / K2) — same colors through the mate**
 
 | ID | Size / type | Color | End A | A termination | Weather Pack pin |
 | --- | --- | --- | --- | --- | --- |
-| WP-L1 | 18 AWG | **black** (from pin 12) | Blue Sea **GND** circuit | #8-32 screw | left pin 1 (top) |
+| WP-L1 | 18 AWG | **black** (from pin 12) | Blue Sea **GND** circuit *and* BB CANOP **GND** (CAN-ISO-GND) | #8-32 screw / isolator |
 | WP-L2 | 18 AWG | **green** (Always_On) | Blue Sea **Always_On** circuit | #8-32 screw | left pin 2 |
-| WP-L3 | 18 AWG | **blue** (READY) | Blue Sea **Ready/Precharge** *and* K2 pin 1 | #8-32 / T9A QC | left pin 3 |
+| WP-L3 | 18 AWG | **blue** (READY) | Blue Sea **Ready/Precharge** *and* K2 pin 1 *and* BB CANOP **12V+** (CAN-ISO-12) | #8-32 / T9A QC / isolator | left pin 3 |
 | WP-L4 | 18 AWG | **blue/white** (DISCHARGE_enable) | K2 pin 2 | T9A QC | left pin 4 (bottom) |
 
 Left mates to right, pin-for-pin.
@@ -291,39 +293,41 @@ Left mates to right, pin-for-pin.
 
 ## 8. CAN
 
-Schematic: CAN1 250 kbps; **CAN shielding not terminated** on the inverter Deutsch. Orion CAN1 is a **12 ft shielded twisted pair** on the CWHMIO. Orion shield (pin 17) lands on the isolator. Shield grounded at one end only (Orion wiring manual).
+Schematic: CAN1 250 kbps. **Deutsch DTM 3** is the CAN1 bulkhead. CAN1 runs from the BMS straight to the Deutsch. On the vehicle side of the Deutsch the order is **PiCAN 3 tap → BB CANOP → HyPer 9 X1**. The BB CANOP lives at the **front** of the vehicle and is powered from **READY_Power**.
+
+**CAN shielding not terminated** on the HyPer side of the isolator. Orion CAN1 is a **12 ft shielded twisted pair** on the CWHMIO. Orion shield (pin 17) runs through the Deutsch and lands on the BMS side of the isolator. Shield grounded at one end only (Orion wiring manual).
 
 **Trunk color = Orion CAN1 pair.** TSM2500 **green/white** (H) and **blue/white** (L) and CANdapter pigtails splice onto that pair and keep factory color only up to the splice.
 
-### 8.1 HyPer 9 to Deutsch DTM 3
+### 8.1 HyPer 9 to BB CANOP (inverter side of isolator)
 
-HyPer 9 K1 is AMPSEAL 776164-1. CAN_H = K1-13, CAN_L = K1-2. Standard K1 kits often leave K1-13 unpopulated — identify by **pin number**; colors vary.
+HyPer 9 K1 is AMPSEAL 776164-1. CAN_H = K1-13, CAN_L = K1-2. Standard K1 kits often leave K1-13 unpopulated — identify by **pin number**; colors vary. The X1 is the non-isolated logic version, so this side stays isolated from the 12 V system.
 
 | ID | Size / type | Color | End A | A termination | End B | B termination |
 | --- | --- | --- | --- | --- | --- | --- |
-| CAN-INV-H | 18–20 AWG K1 | *K1-13 harness — verify* | HyPer 9 **CAN_H** (K1-13) | AMPSEAL pin 13 | Deutsch DTM left pin 2 | DTM socket |
-| CAN-INV-L | 18–20 AWG K1 | *K1-2 harness — verify* | HyPer 9 **CAN_L** (K1-2) | AMPSEAL pin 2 | Deutsch DTM left pin 3 | DTM socket |
-| CAN-INV-SH | not terminated | — | Deutsch DTM left pin 1 | DTM socket | — | schematic: shield not terminated |
+| CAN-INV-H | 18–20 AWG K1 | *K1-13 harness — verify* | HyPer 9 **CAN_H** (K1-13) | AMPSEAL pin 13 | BB CANOP pin 2 | isolator CAN TB |
+| CAN-INV-L | 18–20 AWG K1 | *K1-2 harness — verify* | HyPer 9 **CAN_L** (K1-2) | AMPSEAL pin 2 | BB CANOP pin 3 | isolator CAN TB |
+| CAN-INV-SH | not terminated | — | BB CANOP pin 1 | isolator CAN TB | — | schematic: shield not terminated |
 
 HyPer 9 **CAN_H_RES** (K1-14) is jumpered to **CAN_L_RES** (K1-3) on the schematic with note **internally termination**. That is the inverter termination jumper, not a harness cable.
 
-### 8.2 Deutsch DTM 3 to BB CANOP (inverter side of isolator)
-
-Carry the same K1 CAN colors through the DTM.
+### 8.2 Deutsch DTM 3 to BB CANOP (BMS side of isolator)
 
 | ID | Size / type | Color | End A | A termination | End B | B termination |
 | --- | --- | --- | --- | --- | --- | --- |
-| CAN-ISO-1 | same as CAN-INV-* | *carry K1 CAN colors* | Deutsch DTM right pin 1 | DTM pin | BB CANOP pin 1 | isolator CAN TB |
-| CAN-ISO-2 | same as CAN-INV-H | *carry K1-13* | Deutsch DTM right pin 2 | DTM pin | BB CANOP pin 2 | isolator CAN TB |
-| CAN-ISO-3 | same as CAN-INV-L | *carry K1-2* | Deutsch DTM right pin 3 | DTM pin | BB CANOP pin 3 | isolator CAN TB |
+| CAN-ISO-1 | shield drain | drain / bare | Deutsch DTM left pin 1 | DTM socket | BB CANOP pin 5 | isolator CAN TB |
+| CAN-ISO-2 | 18–20 AWG STP | Orion CAN1_H (*verify inner*) | Deutsch DTM left pin 2 *and* PiCAN 3 tap | DTM socket / tap | BB CANOP pin 6 | isolator CAN TB |
+| CAN-ISO-3 | 18–20 AWG STP | Orion CAN1_L (*verify inner*) | Deutsch DTM left pin 3 *and* PiCAN 3 tap | DTM socket / tap | BB CANOP pin 7 | isolator CAN TB |
+| CAN-ISO-12 | 18 AWG TXL | **blue** (READY) | Blue Sea **Ready/Precharge** (WP-L3) | #8-32 screw / splice | BB CANOP **12V+** | isolator power TB |
+| CAN-ISO-GND | 18 AWG TXL | **black** (GND) | Blue Sea **GND** (WP-L1) | #8-32 screw / splice | BB CANOP **GND** | isolator power TB |
 
-### 8.3 BB CANOP (BMS side) to CAN1 bus
+### 8.3 BMS CAN1 to Deutsch DTM 3
 
 | ID | Size / type | Color | Ends | Terminations |
 | --- | --- | --- | --- | --- |
-| CAN1-H | 18 AWG CWHMIO CAN1 pair | Orion CAN1_H (pin 18; *verify inner*) | BB CANOP pin 6; Orion **CAN1_H** pin 18; CANdapter **CAN_H**; TSM2500 **CAN_H** (green/white pigtail to splice only) | isolator; TE 1376360-1 pin 18; CANdapter DB9 pin 7; charger CAN |
-| CAN1-L | 18 AWG CWHMIO CAN1 pair | Orion CAN1_L (pin 19; *verify inner*) | BB CANOP pin 7; Orion **CAN1_L** pin 19; CANdapter **CAN_L**; TSM2500 **CAN_L** (blue/white pigtail to splice only) | isolator; TE 1376360-1 pin 19; CANdapter DB9 pin 2; charger CAN |
-| CAN1-SH | shield drain | drain / bare | BB CANOP pin 5 | Orion **CAN1_Sheild** pin 17. Do not ground the shield elsewhere. |
+| CAN1-H | 18 AWG CWHMIO CAN1 pair | Orion CAN1_H (pin 18; *verify inner*) | Deutsch DTM right pin 2; Orion **CAN1_H** pin 18; CANdapter **CAN_H**; TSM2500 **CAN_H** (green/white pigtail to splice only) | DTM pin; TE 1376360-1 pin 18; CANdapter DB9 pin 7; charger CAN |
+| CAN1-L | 18 AWG CWHMIO CAN1 pair | Orion CAN1_L (pin 19; *verify inner*) | Deutsch DTM right pin 3; Orion **CAN1_L** pin 19; CANdapter **CAN_L**; TSM2500 **CAN_L** (blue/white pigtail to splice only) | DTM pin; TE 1376360-1 pin 19; CANdapter DB9 pin 2; charger CAN |
+| CAN1-SH | shield drain | drain / bare | Deutsch DTM right pin 1 | Orion **CAN1_Sheild** pin 17. Do not ground the shield elsewhere. |
 
 ### 8.4 CANdapter USB
 
@@ -335,12 +339,12 @@ USBConnector1 has a second pin with a short unterminated stub on the schematic (
 
 ### 8.5 Dash PiCAN 3 (RPi 5 instrument panel)
 
-Tap **BMS-side CAN1** (same net as CANdapter / Orion / TSM2500), not the Deutsch/HyPer side of the isolator. **120 Ω jumper on the PiCAN 3 stays open** — Orion and HyPer already terminate. Stub to the dash at 250 kbps; keep it twisted with the CAN1 pair.
+Tap **BMS-side CAN1** on the vehicle side of the Deutsch, between the Deutsch and the BB CANOP (same net as CANdapter / Orion / TSM2500). Do not tap the HyPer side of the isolator. **120 Ω jumper on the PiCAN 3 stays open** — Orion and HyPer already terminate. Stub to the dash at 250 kbps; keep it twisted with the CAN1 pair.
 
 | ID | Size / type | Color | End A | A termination | End B | B termination |
 | --- | --- | --- | --- | --- | --- | --- |
-| CAN-PI-H | 18–20 AWG STP | Orion CAN1_H (*verify inner*) | splice on **CAN1-H** | tap | PiCAN 3 **CAN_H** | screw / DB9 pin 7 |
-| CAN-PI-L | 18–20 AWG STP | Orion CAN1_L (*verify inner*) | splice on **CAN1-L** | tap | PiCAN 3 **CAN_L** | screw / DB9 pin 2 |
+| CAN-PI-H | 18–20 AWG STP | Orion CAN1_H (*verify inner*) | splice on **CAN-ISO-2** | tap | PiCAN 3 **CAN_H** | screw / DB9 pin 7 |
+| CAN-PI-L | 18–20 AWG STP | Orion CAN1_L (*verify inner*) | splice on **CAN-ISO-3** | tap | PiCAN 3 **CAN_L** | screw / DB9 pin 2 |
 | CAN-PI-G | 18 AWG TXL | black | PiCAN 3 **GND** | screw | chassis GND *or* WP-L1 ground | ring / splice |
 
 ---
@@ -375,7 +379,7 @@ RPi 5 and PiCAN 3 live at the **front** (dash). They are **not** in the Ready/Pr
 
 Typical order: SW5 on → wait for the dash → key on. Orion Always_On is already live, so a booted Pi sees BMS CAN1 before READY. If the key comes first, missed startup frames are acceptable; poll Orion for current SOC / voltages / flags and continue.
 
-Turn SW5 **off** when leaving. The Pi will flatten BT1 if left on; K4 / DC-DC only run after Ready.
+Turn SW5 **off** when leaving. The Pi will flatten BT1 if left on; K4 / DC-DC only run while Orion is sinking DISCHARGE_enable.
 
 **Display:** official **Raspberry Pi Touch Display 2 10″** (1200×1920, Pi 5 only). DSI FFC for video/touch. The supplied GPIO pigtail feeds the panel from the Pi **5 V / GND** pins (display `J1`). No separate screen PSU.
 
@@ -413,7 +417,7 @@ One Tesla module (6 cells, about 24 V) instead of the TSM2500 and the HyPer. Unp
 
 K2 (T9AP1D52-12) stays on its coil. Pin 1 is READY (**blue**), pin 2 is **DISCHARGE_enable** pin 7 (**blue/white**). The coil is 83 mA. The pin sinks when discharge is allowed, so the contact closes only when READY is up and the BMS is permitting discharge. The HyPer is unplugged for this test and goes back on when the load comes off. The contact is not already the SB350 lead: pin 4 is the precharge breaker on **TB3**, and with the left housing off TB3 is open. For the test, move both contact leads. Pin 4 off Circuit_Breaker2 onto SB350 right **+**. Pin 3 off the K1-24 wire onto the DL3021 **+**. Put both leads back when the HyPer goes back on. The NO contact is rated **20 A at 28 V DC**, so 8 A at 24 V is inside the rating. Use a short **14 AWG** lead for both the positive, through the T9A, and the negative to the DL3021. A blue 0.250″ QC fits 14 AWG. The 2/0 does not land on that terminal. The DL3021 input can stay on; K2 is what connects the module.
 
-**12 or 18 cells.** That is about 48 V or 72 V, past the T9A’s 28 V DC rating. Do not move this load onto the Gigavac. The GV200QA-1 power contacts are rated for it, but the **Q** coil is an external-PWM 48 V coil: about 48 V for 50–100 ms to pull in (~0.6 A), then about 11 V to hold. Steady 12 V will not close it, and steady 48 V overheats it. Pin 7 is a 175 mA DC sink, so it cannot drive that coil. The X1 driver (K1-25 / K1-26) is the economizer, and the HyPer is unplugged for this test. Use a second **G9EJ-1-E-UVD DC12** and leave the installed K4 on the DCIS key. Same ratings: 15 A at 400 V DC, coil 100 mA. Coil terminals are **3** and **4**: one to READY (**blue**), the other to pin 7 (**blue/white**). Take K2’s coil off pin 7 so the two coils are not in parallel. Contacts are polarized: SB350 right **+** to terminal **1 (+)**, DL3021 **+** to terminal **2 (−)**. The 200 W load limit is about **4 A** at 48 V and about **3 A** at 72 V. The same spare also covers the one-module test if K2’s precharge leads stay put.
+**12 or 18 cells.** That is about 48 V or 72 V, past the T9A’s 28 V DC rating. Do not move this load onto the Gigavac. The GV200QA-1 power contacts are rated for it, but the **Q** coil is an external-PWM 48 V coil: about 48 V for 50–100 ms to pull in (~0.6 A), then about 11 V to hold. Steady 12 V will not close it, and steady 48 V overheats it. Pin 7 is a 500 mA DC sink, so it cannot drive that coil. The X1 driver (K1-25 / K1-26) is the economizer, and the HyPer is unplugged for this test. Use a second **G9EJ-1-E-UVD DC12** and leave the installed K4 on the DCIS key. Same ratings: 15 A at 400 V DC, coil 100 mA. Coil terminals are **3** and **4**: one to READY (**blue**), the other to pin 7 (**blue/white**). Take K2’s coil off pin 7 so the two coils are not in parallel. Contacts are polarized: SB350 right **+** to terminal **1 (+)**, DL3021 **+** to terminal **2 (−)**. The 200 W load limit is about **4 A** at 48 V and about **3 A** at 72 V. The same spare also covers the one-module test if K2’s precharge leads stay put.
 
 **Charge.** MEAN WELL **RSP-1000-24** (24 V / 40 A / 960 W) replaces the TSM2500 on the vehicle **DJ7031-4.8**. AC input, top → bottom: **L** brown, **N** blue, **PE** green-yellow. That plug is dead until the T92 closes. DC **+** to the module positive (BT2+). DC **−** to **TB2**, not to the module post, so the return stays on HV-01 and the DHAB. 24.0 V is 4.00 V per cell. The trim pot goes high enough to overcharge a Tesla cell; set the voltage before the relay closes.
 

@@ -60,7 +60,7 @@ Breaker Values are empty on the schematic; ratings above are from the reference 
 | 1 | ST Blade split-bus fuse block | Blue Sea **5032** | Always_Hot / Switched / fused circuits | Blue Sea / West Marine |
 | 1 | ATO/ATC fuse assortment 5–15 A | — | Blue Sea circuits actually used (Always_On, Ready/Precharge, Key_Switch, **Dash/Pi**). Circuits 1, 3 and unused 6 still open. | any |
 | 1 | PCB AC/DC 2 W, 12 V out, 85–305 VAC | Recom **RAC02-12SE/277** (schematic `RAC02-12SE_277`). If NRND, successor in RAC02-E/277 or RAC02-SK 12 V 2 W | charge 12 V for T92 / Orion CHARGE | DigiKey / Mouser |
-| 1 | CAN isolator | Advantech **BB-CANOP** | HyPer CAN ↔ Orion CAN1 | Advantech / DigiKey |
+| 1 | CAN isolator | Advantech **BB-CANOP** | HyPer CAN ↔ Orion CAN1, front of vehicle, powered from READY_Power | Advantech / DigiKey |
 | 1 | SAE J1772 inlet (16–32 A) | any listed J1772 socket | AC + CP + PP (`J1773` on the sheet) | EVSE suppliers |
 | 1 | Ignition / key SPST | schematic SW3 | K3 coil | automotive |
 | 1 | Inertia / crash switch, SPST, NC or as wired | schematic SW4 | series with ignition | automotive (GM-style inertia) |
@@ -85,7 +85,7 @@ Included pigtails: TSM2500 DJ7031 + SB50, DCIS dj70310 + DJ7021, Orion CWHMIO, H
 | 1 | Anderson **SB50** housing + 2× contacts for **6–10 AWG / 6 mm²** | mate to TSM2500 DC pigtail | CH-DC+V / CH-DC−V |
 | 1 | Weather Pack **4-way** kit (both housings, TPA, cable seals) | Aptiv 4-way line **12015797** (tower) + **12010974** (shroud), or 4-way square **12015798** + **12015024**; terminals **18 AWG** (socket 12089188 / pin 12089040 class) | DelphiWeather4Pack1 |
 | 1 | MCON 1.2 mm 4-way sealed housing + 4 contacts + 4 seals | TE **1-1456426-5**, contacts **1670146-1**, seals **967067-1** | CS1 (DHAB S/155) signal |
-| 1 | Deutsch **DTM 3** kit | **DTM06-3S** + **DTM04-3P**, wedges WM-3S / WM-3P, pins 1060-16-0122, sockets 1062-16-0122 | inverter CAN bulkhead |
+| 1 | Deutsch **DTM 3** kit | **DTM06-3S** + **DTM04-3P**, wedges WM-3S / WM-3P, pins 1060-16-0122, sockets 1062-16-0122 | CAN1 bulkhead |
 | 1 | DJ7031-4.8 vehicle half + 3× 4.8 mm contacts for **14 AWG** | mate to TSM2500 AC | AC-CHG-L/N/PE |
 | 1 | dj70310-6.3-11 vehicle half + contacts: 2× **10 AWG HV** (or 14–16 AWG tails if 6.3 mm will not take 10 AWG), 1× **18 AWG HV** | mate to DCIS input/key | DC-IN+ (red), DC-IN− (black), DC-KEY (green) |
 | 1 | DJ7021-8-21 vehicle half + 2× 8.0 mm contacts for **10 AWG** | mate to DCIS 12 V | 12-DJ+, 12-BAT− |
@@ -113,8 +113,8 @@ Colors follow [`wires.md`](wires.md). **HV is 600–1000 V silicone / EV**, not 
 | 5 ft | 18 AWG 300 VAC | blue | AC-L2-TAP |
 | 25 ft | 18 AWG TXL | red | 12-IGN1, 12-IGN2, 12-KEY, 12-PI, 12-PISW, leftover 12 V |
 | 15 ft | 22 AWG **4-conductor shielded** | red, black, white, yellow | CS-5V, CS-GND, CS-CH2, CS-CH1 (one cable; shield at Orion only) |
-| 20 ft | 18 AWG TXL | black | 12-K3GND, 12-K4C, CHG-12−, 12-PIGND |
-| 15 ft | 18–20 AWG STP | Orion CAN1 colors | CAN-PI-H / CAN-PI-L dash tap |
+| 20 ft | 18 AWG TXL | black | 12-K3GND, CHG-12−, 12-PIGND, CAN-ISO-GND |
+| 15 ft | 18–20 AWG STP | Orion CAN1 colors | CAN-PI-H / CAN-PI-L dash tap, CAN-ISO-2 / CAN-ISO-3 |
 | 1 pack | 2/0 adhesive heatshrink | **red** | + ends of orange 2/0 |
 | 1 pack | 2/0 adhesive heatshrink | **black** | − ends of orange 2/0 |
 
@@ -175,7 +175,7 @@ Do **not** land a cable on the center M10 — that bolt only clamps the bar to t
 | --- | --- | --- |
 | 1 | 2/0 lug crimper (dies for 2/0 DLO) | traction cable |
 | 1 | Weather Pack crimper + cavity tool | 4-way bulkhead |
-| 1 | Deutsch DTM (size 16) crimper | inverter CAN |
+| 1 | Deutsch DTM (size 16) crimper | CAN1 bulkhead |
 | 1 | 14 / 18 AWG insulated-terminal crimper | QC and rings |
 | — | HV cable loom, orange tape, warning labels | pack / charger DC / DCIS HV |
 

@@ -8,7 +8,7 @@ Listens on `:10000`, talks **SocketCAN** `can0` at **250 kbps** (BMS-side CAN1 t
 
 - Pi 5 + [PiCAN 3](https://www.skpang.co.uk/collections/hats/products/pican3-can-bus-board-for-raspberry-pi-4-with-3a-smps-rtc)
 - Optional **GlobalSat BU-353N** USB GPS receiver (provisioned via `gpsd` by `install.sh`; falls back to HyPer X1 CAN speed when not installed)
-- Tap **CAN-PI-H / CAN-PI-L** on Orion CAN1 (same net as CANdapter / TSM2500), **not** the HyPer side of the BB-CANOP isolator — see [`schematic/wires.md`](../schematic/wires.md) §8.5
+- Tap **CAN-PI-H / CAN-PI-L** on Orion CAN1 at the front, between the Deutsch DTM 3 and the BB-CANOP isolator (same net as CANdapter / TSM2500), **not** the HyPer side of the isolator — see [`schematic/wires.md`](../schematic/wires.md) §8.5
 - PiCAN **120 Ω jumper open** (Orion + HyPer already terminate)
 - Bitrate **250000** — ignore `500000` in the [PiCAN Python examples](https://github.com/skpang/PiCAN-Python-examples)
 
