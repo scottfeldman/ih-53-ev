@@ -83,7 +83,7 @@ func TestSPAPagesAndPartials(t *testing.T) {
 
 	routes := []string{
 		"/", "/can", "/schematic", "/views/dash", "/views/can", "/views/schematic", "/schematic.pdf",
-		"/partials/topbar", "/partials/clock", "/partials/power-rail", "/partials/drive", "/partials/soc",
+		"/partials/topbar", "/partials/power-rail", "/partials/drive", "/partials/soc",
 		"/partials/charge-sum", "/partials/charge-flow",
 		"/partials/motor-sum", "/partials/motor-detail",
 		"/partials/relays-sum", "/partials/relays-detail",

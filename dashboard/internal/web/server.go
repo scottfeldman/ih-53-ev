@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/logger"
@@ -45,7 +44,6 @@ func New(vs *state.VehicleState) *Server {
 
 	// Targeted HTMX polling partials
 	app.Get("/partials/topbar", s.handleTopbar)
-	app.Get("/partials/clock", s.handleClock)
 	app.Get("/partials/power-rail", s.handlePowerRail)
 	app.Get("/partials/drive", s.handleDrivePartial)
 	app.Get("/partials/soc", s.handleSOCPartial)
@@ -194,7 +192,6 @@ func SchematicView(available bool) Node {
 }
 
 func (s *Server) handleTopbar(c *fiber.Ctx) error { return render(c, TopbarStatus(s.State.Snapshot())) }
-func (s *Server) handleClock(c *fiber.Ctx) error  { return render(c, NavClock(time.Now())) }
 func (s *Server) handleFaultBanner(c *fiber.Ctx) error {
 	return render(c, FaultBanner(s.State.Snapshot()))
 }
@@ -405,14 +402,7 @@ func pageShell(title, active, theme string, snap state.Snapshot, view Node) Node
 		Body(
 			Header(Class("top"),
 				Div(Class("top-left"),
-					Div(Class("brand-block"),
-						H1(Class("brand"), Text("IH-53 EV")),
-						Div(ID("nav-clock"),
-							Attr("hx-get", "/partials/clock"),
-							Attr("hx-trigger", "every 1s"),
-							NavClock(time.Now()),
-						),
-					),
+					H1(Class("brand"), Text("IH-53 EV")),
 					Div(ID("topbar-status"),
 						Attr("hx-get", "/partials/topbar"),
 						Attr("hx-trigger", "every 500ms"),
