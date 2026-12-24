@@ -257,8 +257,14 @@ func TestSPAPagesAndPartials(t *testing.T) {
 	if !strings.Contains(string(body), ">TSM2500<") || strings.Contains(string(body), ">CHG<") {
 		t.Fatalf("top bar charger LED should be labeled TSM2500: %s", body)
 	}
-	if strings.Contains(html, `id="pack-panel" class="exp-card" open=`) {
-		t.Fatal("pack panel should default collapsed")
+	if !strings.Contains(html, `id="charge-panel"`) || !strings.Contains(html, `id="pack-panel"`) {
+		t.Fatal("missing fixed J1772 or pack health panel")
+	}
+	if strings.Contains(html, `id="charge-panel" class="exp-card"`) || strings.Contains(html, `id="pack-panel" class="exp-card"`) {
+		t.Fatal("J1772 and pack health panels should not be collapsible")
+	}
+	if !strings.Contains(html, "PACK AH") || !strings.Contains(html, "j1772-svg") {
+		t.Fatal("J1772 diagram and pack health details should stay visible")
 	}
 
 	req = httptest.NewRequest(http.MethodPost, "/api/pack-open", strings.NewReader("open=1"))
@@ -267,23 +273,8 @@ func TestSPAPagesAndPartials(t *testing.T) {
 	if err != nil {
 		t.Fatalf("POST /api/pack-open: %v", err)
 	}
-	if resp.StatusCode != http.StatusNoContent {
-		t.Fatalf("POST /api/pack-open status=%d", resp.StatusCode)
-	}
-	ck := resp.Header.Get("Set-Cookie")
-	if !strings.Contains(ck, "pack_open=1") {
-		t.Fatalf("Set-Cookie=%q", ck)
-	}
-
-	req = httptest.NewRequest(http.MethodGet, "/", nil)
-	req.Header.Set("Cookie", "pack_open=1")
-	resp, err = srv.app.Test(req, -1)
-	if err != nil {
-		t.Fatalf("GET / pack_open=1: %v", err)
-	}
-	body, _ = io.ReadAll(resp.Body)
-	if !strings.Contains(string(body), `id="pack-panel"`) || !strings.Contains(string(body), `open="open"`) {
-		t.Fatal("pack panel should render open when pack_open=1")
+	if resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("pack-open should be gone, status=%d", resp.StatusCode)
 	}
 }
 

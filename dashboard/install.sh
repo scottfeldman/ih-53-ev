@@ -73,6 +73,12 @@ configure_rtc() {
 	if [[ -f /sys/class/rtc/rtc0/hctosys ]] && [[ "$(basename "${rtc}")" != rtc0 ]]; then
 		echo "PiCAN 3 RTC is ${rtc}, but boot is still using rtc0. Reboot so the PiCAN clock sets system time."
 	fi
+	# Debian Trixie moved hwclock out of util-linux into util-linux-extra.
+	if ! command -v hwclock >/dev/null 2>&1; then
+		echo "Installing hwclock (util-linux-extra)..."
+		apt-get update -qq
+		apt-get install -y util-linux-extra
+	fi
 	hwclock -w -f "${rtc}"
 	echo "PiCAN 3 RTC ${rtc}: $(hwclock -r -f "${rtc}")"
 }
@@ -240,7 +246,7 @@ configure_desktop
 
 echo "Installing dependencies..."
 apt-get update -qq
-deps=(curl can-utils gpsd gpsd-clients)
+deps=(curl can-utils gpsd gpsd-clients util-linux-extra)
 if ! command -v go >/dev/null 2>&1; then
 	deps+=(golang-go)
 fi

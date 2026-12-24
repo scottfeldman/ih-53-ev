@@ -81,35 +81,7 @@ func TopbarStatus(s state.Snapshot) Node {
 }
 
 // DashView renders the fullscreen 1920x1200 Tesla-inspired main driving + diagnosis cockpit.
-func DashView(s state.Snapshot, packOpen bool) Node {
-	packAttrs := []Node{
-		ID("pack-panel"),
-		Class("exp-card"),
-		Attr("hx-post", "/api/pack-open"),
-		Attr("hx-trigger", "toggle"),
-		Attr("hx-swap", "none"),
-		Attr("hx-vals", `js:{open: document.getElementById('pack-panel').open ? '1' : '0'}`),
-	}
-	if packOpen {
-		packAttrs = append(packAttrs, Attr("open", "open"))
-	}
-	packAttrs = append(packAttrs,
-		Summary(Class("exp-sum"),
-			Div(Class("exp-sum-inner"),
-				Attr("hx-get", "/partials/pack-sum"),
-				Attr("hx-trigger", "every 500ms"),
-				PackSummary(s),
-			),
-		),
-		Div(Class("exp-body"),
-			Div(Class("exp-body-inner"),
-				Attr("hx-get", "/partials/pack-detail"),
-				Attr("hx-trigger", "every 500ms"),
-				PackDetail(s),
-			),
-		),
-	)
-
+func DashView(s state.Snapshot) Node {
 	return Div(Class("cockpit"),
 		// Left edge: Tesla-style vertical power bar
 		Aside(ID("power-rail"), Class("power-rail"),
@@ -191,8 +163,8 @@ func DashView(s state.Snapshot, packOpen bool) Node {
 
 		// Right column: J1772, 5x6 Battery Cell Array, Pack Health
 		Section(Class("col-right"),
-			El("details", Class("exp-card"), Attr("open", "open"),
-				Summary(Class("exp-sum"),
+			Div(ID("charge-panel"), Class("fix-card"),
+				Div(Class("fix-head"),
 					Div(Class("exp-sum-inner"),
 						Attr("hx-get", "/partials/charge-sum"),
 						Attr("hx-trigger", "every 500ms"),
@@ -212,7 +184,22 @@ func DashView(s state.Snapshot, packOpen bool) Node {
 				Attr("hx-trigger", "every 500ms"),
 				CellsCard(s),
 			),
-			El("details", packAttrs...),
+			Div(ID("pack-panel"), Class("fix-card"),
+				Div(Class("fix-head"),
+					Div(Class("exp-sum-inner"),
+						Attr("hx-get", "/partials/pack-sum"),
+						Attr("hx-trigger", "every 500ms"),
+						PackSummary(s),
+					),
+				),
+				Div(Class("exp-body"),
+					Div(Class("exp-body-inner"),
+						Attr("hx-get", "/partials/pack-detail"),
+						Attr("hx-trigger", "every 500ms"),
+						PackDetail(s),
+					),
+				),
+			),
 		),
 	)
 }
@@ -520,7 +507,7 @@ func faultBannerDetail(s state.Snapshot, mil bool) string {
 	return out
 }
 
-// PackSummary renders the collapsed Pack Health & Voltages summary strip.
+// PackSummary renders the Pack Health & Voltages header strip.
 func PackSummary(s state.Snapshot) Node {
 	st := s.Orion.Stale()
 	meta := "NO DATA"
@@ -536,7 +523,7 @@ func PackSummary(s state.Snapshot) Node {
 	)
 }
 
-// PackDetail renders the expanded Pack Health & Voltages grid.
+// PackDetail renders the Pack Health & Voltages grid.
 func PackDetail(s state.Snapshot) Node {
 	o := s.Orion
 	st := o.Stale()

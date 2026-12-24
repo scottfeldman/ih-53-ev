@@ -188,7 +188,7 @@ body:has(.fault-banner.tone-fault)::after {
 }
 
 /* Cards */
-.card, .exp-card {
+.card, .exp-card, .fix-card {
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 20px;
@@ -316,6 +316,11 @@ body:has(.fault-banner.tone-fault)::after {
   border-top: 1px solid var(--border);
 }
 .exp-body-inner { padding-top: 14px; }
+.fix-card { overflow: hidden; }
+.fix-head {
+  padding: 15px 20px;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+}
 
 .sum-row {
   display: flex; align-items: center; justify-content: space-between;

@@ -67,7 +67,6 @@ func New(vs *state.VehicleState) *Server {
 
 	// Actions & assets
 	app.Post("/api/theme", s.handleThemeToggle)
-	app.Post("/api/pack-open", s.handlePackOpen)
 	app.Post("/api/desktop", s.handleDesktop)
 	app.Get("/api/health", s.handleHealth)
 	app.Get("/static/htmx.min.js", s.handleHTMX)
@@ -113,13 +112,9 @@ func currentTheme(c *fiber.Ctx) string {
 	return "dark"
 }
 
-func currentPackOpen(c *fiber.Ctx) bool {
-	return c.Cookies("pack_open") == "1"
-}
-
 func (s *Server) handleDashPage(c *fiber.Ctx) error {
 	snap := s.State.Snapshot()
-	return render(c, pageShell("Dash", "dash", currentTheme(c), snap, DashView(snap, currentPackOpen(c))))
+	return render(c, pageShell("Dash", "dash", currentTheme(c), snap, DashView(snap)))
 }
 
 func (s *Server) handleCANPage(c *fiber.Ctx) error {
@@ -130,7 +125,7 @@ func (s *Server) handleCANPage(c *fiber.Ctx) error {
 
 func (s *Server) handleDashView(c *fiber.Ctx) error {
 	snap := s.State.Snapshot()
-	return render(c, NavTabs("dash", true), DashView(snap, currentPackOpen(c)))
+	return render(c, NavTabs("dash", true), DashView(snap))
 }
 
 func (s *Server) handleCANView(c *fiber.Ctx) error {
@@ -264,20 +259,6 @@ func (s *Server) handleThemeToggle(c *fiber.Ctx) error {
 		MaxAge: 365 * 24 * 3600,
 	})
 	c.Set("HX-Refresh", "true")
-	return c.SendStatus(http.StatusNoContent)
-}
-
-func (s *Server) handlePackOpen(c *fiber.Ctx) error {
-	val := "0"
-	if c.FormValue("open") == "1" {
-		val = "1"
-	}
-	c.Cookie(&fiber.Cookie{
-		Name:   "pack_open",
-		Value:  val,
-		Path:   "/",
-		MaxAge: 365 * 24 * 3600,
-	})
 	return c.SendStatus(http.StatusNoContent)
 }
 
