@@ -56,6 +56,15 @@ func TestApplyLineLowSpeedJitterClampsZero(t *testing.T) {
 	if got := vs.Snapshot().GPS.SpeedMPH; got != 0 {
 		t.Fatalf("got %v want 0", got)
 	}
+	// 0.9 m/s is about 2.0 mph, inside the stationary GPS noise band.
+	ApplyLine(vs, []byte(`{"class":"TPV","mode":3,"speed":0.9}`), now)
+	if got := vs.Snapshot().GPS.SpeedMPH; got != 0 {
+		t.Fatalf("stationary noise got %v want 0", got)
+	}
+	ApplyLine(vs, []byte(`{"class":"TPV","mode":3,"speed":2.0}`), now)
+	if got := vs.Snapshot().GPS.SpeedMPH; got < 4 {
+		t.Fatalf("moving speed got %v, want it kept", got)
+	}
 }
 
 func TestConnectedWithoutPuckFallsBackToHyper(t *testing.T) {

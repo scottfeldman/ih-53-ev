@@ -12,6 +12,10 @@ import (
 
 const mpsToMPH = 2.2369362920544
 
+// stationaryMPH is the GPS speed below which a stopped vehicle is shown as 0.
+// A stationary BU-353 fix commonly reports about 0–2 mph of noise.
+const stationaryMPH = 3.0
+
 // Client streams JSON TPV and SKY reports from a local gpsd daemon.
 type Client struct {
 	Addr  string
@@ -95,7 +99,7 @@ func ApplyLine(vs *state.VehicleState, line []byte, now time.Time) bool {
 			g.FixMode = m.Mode
 			if m.Mode >= 2 && m.Speed != nil {
 				mph := *m.Speed * mpsToMPH
-				if mph < 0.3 {
+				if mph < stationaryMPH {
 					mph = 0
 				}
 				g.SpeedMPH = mph

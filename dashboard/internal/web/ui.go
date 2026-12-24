@@ -41,6 +41,11 @@ func NavTabs(active string, oob bool) Node {
 	return Div(attrs...)
 }
 
+// NavClock renders the local date and time under the brand.
+func NavClock(now time.Time) Node {
+	return Span(Class("nav-clock tnum"), Text(now.Format("Mon Jan 2  3:04 PM")))
+}
+
 // TopbarStatus renders the live status pill, bus dots, and 12V low warning in the top bar.
 func TopbarStatus(s state.Snapshot) Node {
 	pillText, pillCls := "READY", "status-pill ok"

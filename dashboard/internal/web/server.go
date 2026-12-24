@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/logger"
@@ -44,6 +45,7 @@ func New(vs *state.VehicleState) *Server {
 
 	// Targeted HTMX polling partials
 	app.Get("/partials/topbar", s.handleTopbar)
+	app.Get("/partials/clock", s.handleClock)
 	app.Get("/partials/power-rail", s.handlePowerRail)
 	app.Get("/partials/drive", s.handleDrivePartial)
 	app.Get("/partials/soc", s.handleSOCPartial)
@@ -196,23 +198,46 @@ func SchematicView(available bool) Node {
 	)
 }
 
-func (s *Server) handleTopbar(c *fiber.Ctx) error      { return render(c, TopbarStatus(s.State.Snapshot())) }
-func (s *Server) handleFaultBanner(c *fiber.Ctx) error { return render(c, FaultBanner(s.State.Snapshot())) }
-func (s *Server) handlePowerRail(c *fiber.Ctx) error   { return render(c, PowerRail(s.State.Snapshot())) }
-func (s *Server) handleDrivePartial(c *fiber.Ctx) error { return render(c, DriveCluster(s.State.Snapshot())) }
-func (s *Server) handleSOCPartial(c *fiber.Ctx) error  { return render(c, SOCStrip(s.State.Snapshot())) }
-func (s *Server) handleChargeSum(c *fiber.Ctx) error   { return render(c, ChargeSummary(s.State.Snapshot())) }
-func (s *Server) handleChargeFlow(c *fiber.Ctx) error  { return render(c, J1772Diagram(s.State.Snapshot())) }
-func (s *Server) handleMotorSum(c *fiber.Ctx) error    { return render(c, MotorSummary(s.State.Snapshot())) }
-func (s *Server) handleMotorDetail(c *fiber.Ctx) error { return render(c, MotorDetail(s.State.Snapshot())) }
-func (s *Server) handleRelaysSum(c *fiber.Ctx) error    { return render(c, RelaysSummary(s.State.Snapshot())) }
-func (s *Server) handleRelaysDetail(c *fiber.Ctx) error { return render(c, RelaysDetail(s.State.Snapshot())) }
-func (s *Server) handleBMSSum(c *fiber.Ctx) error       { return render(c, BMSSummary(s.State.Snapshot())) }
-func (s *Server) handleBMSDetail(c *fiber.Ctx) error    { return render(c, BMSDetail(s.State.Snapshot())) }
-func (s *Server) handlePackSum(c *fiber.Ctx) error     { return render(c, PackSummary(s.State.Snapshot())) }
-func (s *Server) handlePackDetail(c *fiber.Ctx) error  { return render(c, PackDetail(s.State.Snapshot())) }
-func (s *Server) handleEnergyPartial(c *fiber.Ctx) error { return render(c, EnergyState(s.State.Snapshot())) }
-func (s *Server) handleCellsPartial(c *fiber.Ctx) error  { return render(c, CellsCard(s.State.Snapshot())) }
+func (s *Server) handleTopbar(c *fiber.Ctx) error { return render(c, TopbarStatus(s.State.Snapshot())) }
+func (s *Server) handleClock(c *fiber.Ctx) error  { return render(c, NavClock(time.Now())) }
+func (s *Server) handleFaultBanner(c *fiber.Ctx) error {
+	return render(c, FaultBanner(s.State.Snapshot()))
+}
+func (s *Server) handlePowerRail(c *fiber.Ctx) error { return render(c, PowerRail(s.State.Snapshot())) }
+func (s *Server) handleDrivePartial(c *fiber.Ctx) error {
+	return render(c, DriveCluster(s.State.Snapshot()))
+}
+func (s *Server) handleSOCPartial(c *fiber.Ctx) error { return render(c, SOCStrip(s.State.Snapshot())) }
+func (s *Server) handleChargeSum(c *fiber.Ctx) error {
+	return render(c, ChargeSummary(s.State.Snapshot()))
+}
+func (s *Server) handleChargeFlow(c *fiber.Ctx) error {
+	return render(c, J1772Diagram(s.State.Snapshot()))
+}
+func (s *Server) handleMotorSum(c *fiber.Ctx) error {
+	return render(c, MotorSummary(s.State.Snapshot()))
+}
+func (s *Server) handleMotorDetail(c *fiber.Ctx) error {
+	return render(c, MotorDetail(s.State.Snapshot()))
+}
+func (s *Server) handleRelaysSum(c *fiber.Ctx) error {
+	return render(c, RelaysSummary(s.State.Snapshot()))
+}
+func (s *Server) handleRelaysDetail(c *fiber.Ctx) error {
+	return render(c, RelaysDetail(s.State.Snapshot()))
+}
+func (s *Server) handleBMSSum(c *fiber.Ctx) error    { return render(c, BMSSummary(s.State.Snapshot())) }
+func (s *Server) handleBMSDetail(c *fiber.Ctx) error { return render(c, BMSDetail(s.State.Snapshot())) }
+func (s *Server) handlePackSum(c *fiber.Ctx) error   { return render(c, PackSummary(s.State.Snapshot())) }
+func (s *Server) handlePackDetail(c *fiber.Ctx) error {
+	return render(c, PackDetail(s.State.Snapshot()))
+}
+func (s *Server) handleEnergyPartial(c *fiber.Ctx) error {
+	return render(c, EnergyState(s.State.Snapshot()))
+}
+func (s *Server) handleCellsPartial(c *fiber.Ctx) error {
+	return render(c, CellsCard(s.State.Snapshot()))
+}
 
 func (s *Server) handleCellPopupPartial(c *fiber.Ctx) error {
 	idx, err := strconv.Atoi(c.Params("id"))
@@ -399,7 +424,14 @@ func pageShell(title, active, theme string, snap state.Snapshot, view Node) Node
 		Body(
 			Header(Class("top"),
 				Div(Class("top-left"),
-					H1(Class("brand"), Text("IH-53 EV")),
+					Div(Class("brand-block"),
+						H1(Class("brand"), Text("IH-53 EV")),
+						Div(ID("nav-clock"),
+							Attr("hx-get", "/partials/clock"),
+							Attr("hx-trigger", "every 1s"),
+							NavClock(time.Now()),
+						),
+					),
 					Div(ID("topbar-status"),
 						Attr("hx-get", "/partials/topbar"),
 						Attr("hx-trigger", "every 500ms"),

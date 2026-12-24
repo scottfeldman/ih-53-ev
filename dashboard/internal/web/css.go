@@ -112,9 +112,14 @@ body:has(.fault-banner.tone-fault)::after {
       color-mix(in srgb, var(--fault) 42%, transparent) 22px,
       transparent 110px);
 }
+.brand-block { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .brand {
   margin: 0; font-size: 1.25rem; font-weight: 800;
   letter-spacing: 0.08em; white-space: nowrap;
+}
+.nav-clock {
+  color: var(--muted); font-size: 0.72rem; font-weight: 700;
+  letter-spacing: 0.04em; white-space: nowrap;
 }
 .top-status { display: flex; align-items: center; gap: 12px; }
 .status-pill {

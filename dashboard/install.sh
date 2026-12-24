@@ -41,9 +41,40 @@ ensure_config_line() {
 }
 
 configure_boot() {
-	echo "Configuring boot (PiCAN 3 / MCP2515)..."
+	echo "Configuring boot (PiCAN 3 CAN, I2C, and battery-backed RTC)..."
 	ensure_config_line "dtparam=spi=on"
 	ensure_config_line "dtoverlay=mcp2515-can0,oscillator=16000000,interrupt=25"
+	ensure_config_line "dtparam=i2c_arm=on"
+	# Pi 5 onboard RTC has no backup cell here and would stay rtc0.
+	ensure_config_line "dtparam=rtc=off"
+	ensure_config_line "dtoverlay=i2c-rtc,pcf8523"
+}
+
+pican_rtc() {
+	local rtc name
+	for rtc in /sys/class/rtc/rtc*; do
+		[[ -f "${rtc}/name" ]] || continue
+		name="$(cat "${rtc}/name")"
+		if [[ "${name}" == *pcf8523* ]]; then
+			echo "/dev/$(basename "${rtc}")"
+			return 0
+		fi
+	done
+	return 1
+}
+
+configure_rtc() {
+	echo "Configuring PiCAN 3 RTC..."
+	local rtc
+	if ! rtc="$(pican_rtc)"; then
+		echo "PiCAN 3 RTC is not visible yet. Reboot, then run install.sh again to set it."
+		return 0
+	fi
+	if [[ -f /sys/class/rtc/rtc0/hctosys ]] && [[ "$(basename "${rtc}")" != rtc0 ]]; then
+		echo "PiCAN 3 RTC is ${rtc}, but boot is still using rtc0. Reboot so the PiCAN clock sets system time."
+	fi
+	hwclock -w -f "${rtc}"
+	echo "PiCAN 3 RTC ${rtc}: $(hwclock -r -f "${rtc}")"
 }
 
 # Control Centre "Left" (90). Use 270 for "Right" if the dash is mirrored.
@@ -204,6 +235,7 @@ EOF
 }
 
 configure_boot
+configure_rtc
 configure_desktop
 
 echo "Installing dependencies..."
@@ -375,7 +407,7 @@ echo "  Logs:    journalctl -u ih53ev-dashboard -f"
 echo "  URL:     http://127.0.0.1:10000"
 if [[ "${CONFIG_NEEDS_REBOOT}" -eq 1 ]]; then
 	echo
-	echo "Reboot required — boot config changed (PiCAN 3 SPI/CAN)."
+	echo "Reboot required — boot config changed (PiCAN 3 CAN and RTC)."
 	if [[ -t 0 ]]; then
 		read -r -p "Reboot now? [Y/n] " ans
 		if [[ -z "${ans}" || "${ans}" =~ ^[Yy]$ ]]; then
