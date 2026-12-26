@@ -31,18 +31,26 @@ The slots run down the skirts, with the 13 mm length vertical. The top skirt has
 
 Driving sizes live as user parameters in `battery box end.sc`. Raise `fit_clearance` when we have a print-fit number; the inner opening grows by twice that value.
 
+The inside of the face has a 12 mm × 4 mm cross. `battery box end.sc` has two configurations: **One piece** is the whole cap with that cross, and **Four pieces** splits the cap and the cross for a P1S. The long split is 45 mm off centre so it misses the middle top slot. The short split is through the middle. Each face joint is 6.66 mm tall. The ribs stand 4 mm into the cap, so they meet the box end before the face does. The skirt cuts stay 2.66 mm thick.
+
 ## Files
 
 | File | Use |
 |------|-----|
-| `battery box end.sc` | Editable SolidCraft model |
-| `BatteryBoxEndCap.3mf` | Print mesh, closed face on the bed |
+| `battery box end.sc` | Editable SolidCraft model. Configurations: One piece, Four pieces |
+| `BatteryBoxEndCap.3mf` | One-piece print mesh, closed face on the bed |
 | `BatteryBoxEndCap.stl` | Same orientation as the 3MF |
-| `BatteryBoxEndCap.step` | CAD exchange |
+| `BatteryBoxEndCap.step` | One-piece CAD exchange |
 | `BatteryBoxEndCap-test.3mf` | P1S fit-test corner, closed face on the bed |
 | `battery box end test.sc` | Editable test-corner cut from the full cap |
+| `BatteryBoxEndCap-split.3mf` | Four-piece print mesh from the main model, each closed face on the bed |
+| `BatteryBoxEndCap-split.step` | Same four pieces for CAD |
 
 Print with the closed face on the bed so the 1-1/2″ skirts stand up and need no supports.
+
+For a P1S print, use `BatteryBoxEndCap-split.3mf`. To rebuild those pieces in SolidCraft, switch `battery box end.sc` to the **Four pieces** configuration.
+
+![Split cap with glue cross](preview-split.png)
 
 `BatteryBoxEndCap-test.3mf` is a 70 mm corner of the same cap for a P1S fit check. It keeps the inside corner, wall thickness, notch, and one slot on each skirt.
 
