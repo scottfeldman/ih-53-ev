@@ -9,7 +9,6 @@ import (
 	"strconv"
 
 	"github.com/gofiber/fiber/v2"
-	"github.com/gofiber/fiber/v2/middleware/logger"
 	. "github.com/maragudk/gomponents"
 	. "github.com/maragudk/gomponents/html"
 
@@ -28,9 +27,6 @@ func New(vs *state.VehicleState) *Server {
 		DisableStartupMessage: false,
 		AppName:               "IH-53 EV Dashboard",
 	})
-	app.Use(logger.New(logger.Config{
-		Format: "${time} ${status} ${method} ${path} ${latency}\n",
-	}))
 
 	// Full-page SPA shell routes
 	app.Get("/", s.handleDashPage)
