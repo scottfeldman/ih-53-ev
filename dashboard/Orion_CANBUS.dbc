@@ -96,10 +96,10 @@ BO_ 54 MSGID_0X36_CELLBCAST: 8 BMS
  SG_ Checksum : 63|8@0+ (1,0) [0|0] "" Third_Party_Device
  SG_ CellBalancing : 31|1@1+ (1,0) [0|0] "" Third_Party_Device
 CM_ BO_ 1712 "This ID Transmits at 104 ms.";
-CM_ BO_ 1713 "This ID Transmits at 104 ms.";
-CM_ BO_ 1714 "This ID Transmits at 104 ms.";
-CM_ BO_ 1715 "This ID Transmits at 104 ms.";
-CM_ BO_ 1716 "This ID Transmits at 104 ms.";
-CM_ BO_ 1717 "This ID Transmits at 104 ms.";
+CM_ BO_ 1713 "This ID Transmits at 504 ms.";
+CM_ BO_ 1714 "This ID Transmits at 1000 ms.";
+CM_ BO_ 1715 "This ID Transmits at 1000 ms.";
+CM_ BO_ 1716 "This ID Transmits at 504 ms.";
+CM_ BO_ 1717 "This ID Transmits at 504 ms.";
 CM_ BO_ 54 "This ID Transmits at 8 ms.";
 CM_ SG_ 54 Checksum "Value = (0x36 + 8 + byte0 + byte1 + ... + byte6) & 0xFF";

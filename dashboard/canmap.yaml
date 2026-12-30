@@ -47,7 +47,7 @@ orion:
         # byte 7 Checksum
 
     - id: 0x6B1
-      rate_ms: 104
+      rate_ms: 504
       endian: be
       format: "DCL {dcl:d} A  CCL {ccl:d} A  T {low_temp_c:d}…{high_temp_c:d} °C"
       fields:
@@ -58,7 +58,7 @@ orion:
         # byte 6 Blank, byte 7 Checksum
 
     - id: 0x6B2
-      rate_ms: 104
+      rate_ms: 1000
       endian: be
       format: "Ah {pack_ah:.1f}  DOD {dod_pct:.0f}%  SOH {soh_pct:d}%  cycles {pack_cycles:d}  Tavg {avg_temp_c:d}°C"
       fields:
@@ -70,7 +70,7 @@ orion:
         # byte 7 Checksum
 
     - id: 0x6B3
-      rate_ms: 104
+      rate_ms: 1000
       endian: be
       format: "open {pack_open_v:.1f} V  sum {pack_summed_v:.2f} V  R {pack_resistance_ohm:.3f} Ω  12V {supply_v:.1f} V"
       fields:
@@ -81,7 +81,7 @@ orion:
         # byte 7 Checksum
 
     - id: 0x6B4
-      rate_ms: 104
+      rate_ms: 504
       endian: be
       format: "J1772  S{j1772_plug_state:d} {j1772_plug_state:name}  {j1772_ac_limit_a:d} A  {j1772_ac_power_w:d} W  {j1772_ac_v:.1f} V"
       fields:
@@ -100,7 +100,7 @@ orion:
     # Length must be 2: length 1 drops the high byte of each field.
     # P0A01 and P0A03 (pack voltage sensor) have no bit; the BMS 2 sums cells instead.
     - id: 0x6B5
-      rate_ms: 104
+      rate_ms: 504
       endian: be
       format: "DTC  {faults}"
       fields:
