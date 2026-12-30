@@ -27,13 +27,14 @@ func (s *VehicleState) RecordCAN(id uint32, ext bool, data []byte) {
 	copy(row.Data[:], data[:n])
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.canLog[s.canHead] = row
 	s.canHead = (s.canHead + 1) % canLogCap
 	if s.canN < canLogCap {
 		s.canN++
 	}
 	s.canTotal++
+	s.mu.Unlock()
+	s.notify(ChangeCAN)
 }
 
 // CANDump is newest-first frames plus totals for the CAN tab.

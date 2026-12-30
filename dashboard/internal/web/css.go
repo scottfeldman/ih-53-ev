@@ -96,7 +96,7 @@ html, body {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .fault-banner.tone-fault .fault-banner-text { color: var(--fault); }
-body:has(.fault-banner.tone-fault)::after {
+body.has-fault::after {
   content: "";
   pointer-events: none;
   position: fixed;
@@ -457,33 +457,33 @@ body:has(.fault-banner.tone-fault)::after {
   fill: var(--muted); font-size: 9px; font-weight: 700;
   text-anchor: middle;
 }
-.energy-card:has(.mode-drive.flowing) .ef-flow.ef-drive,
-.energy-card:has(.mode-regen.flowing) .ef-flow.ef-regen,
-.energy-card:has(.mode-charge.flowing) .ef-flow.ef-ac,
-.energy-card:has(.mode-charge.flowing) .ef-flow.ef-chg,
-.energy-card:has(.dcdc-on.flowing) .ef-flow.ef-lv {
+.energy-card.mode-drive.flowing .ef-flow.ef-drive,
+.energy-card.mode-regen.flowing .ef-flow.ef-regen,
+.energy-card.mode-charge.flowing .ef-flow.ef-ac,
+.energy-card.mode-charge.flowing .ef-flow.ef-chg,
+.energy-card.dcdc-on.flowing .ef-flow.ef-lv {
   opacity: 1;
-  animation: ef-flow 0.7s linear infinite;
+  animation: ef-flow 0.8s steps(4, end) infinite;
 }
-.energy-card:has(.mode-drive) .ef-flow.ef-drive { stroke: var(--pwr-dis); }
-.energy-card:has(.mode-regen) .ef-flow.ef-regen,
-.energy-card:has(.mode-charge) .ef-flow.ef-ac,
-.energy-card:has(.mode-charge) .ef-flow.ef-chg { stroke: var(--pwr-chg); }
-.energy-card:has(.x1-off) .ef-motor rect { stroke: var(--border); }
-.energy-card:has(.x1-off) .ef-motor .ef-title,
-.energy-card:has(.x1-off) .ef-motor .ef-sub { fill: var(--muted); }
-.energy-card:has(.dcdc-on) .ef-flow.ef-lv { stroke: var(--warn); }
-.energy-card:has(.mode-drive) .ef-motor rect,
-.energy-card:has(.mode-drive) .ef-pack rect { stroke: var(--pwr-dis); }
-.energy-card:has(.mode-regen) .ef-motor rect,
-.energy-card:has(.mode-regen) .ef-pack rect,
-.energy-card:has(.mode-charge) .ef-j1772 rect,
-.energy-card:has(.mode-charge) .ef-chg-box rect,
-.energy-card:has(.mode-charge) .ef-pack rect { stroke: var(--pwr-chg); }
-.energy-card:has(.dcdc-on) .ef-dcdc rect,
-.energy-card:has(.dcdc-on) .ef-12v rect { stroke: var(--warn); }
-.energy-card:has(.moving) .ef-wheel.rear {
-  animation: ef-spin 0.55s linear infinite;
+.energy-card.mode-drive .ef-flow.ef-drive { stroke: var(--pwr-dis); }
+.energy-card.mode-regen .ef-flow.ef-regen,
+.energy-card.mode-charge .ef-flow.ef-ac,
+.energy-card.mode-charge .ef-flow.ef-chg { stroke: var(--pwr-chg); }
+.energy-card.x1-off .ef-motor rect { stroke: var(--border); }
+.energy-card.x1-off .ef-motor .ef-title,
+.energy-card.x1-off .ef-motor .ef-sub { fill: var(--muted); }
+.energy-card.dcdc-on .ef-flow.ef-lv { stroke: var(--warn); }
+.energy-card.mode-drive .ef-motor rect,
+.energy-card.mode-drive .ef-pack rect { stroke: var(--pwr-dis); }
+.energy-card.mode-regen .ef-motor rect,
+.energy-card.mode-regen .ef-pack rect,
+.energy-card.mode-charge .ef-j1772 rect,
+.energy-card.mode-charge .ef-chg-box rect,
+.energy-card.mode-charge .ef-pack rect { stroke: var(--pwr-chg); }
+.energy-card.dcdc-on .ef-dcdc rect,
+.energy-card.dcdc-on .ef-12v rect { stroke: var(--warn); }
+.energy-card.moving .ef-wheel.rear {
+  animation: ef-spin 0.6s steps(8, end) infinite;
   transform-box: fill-box; transform-origin: center;
 }
 @keyframes ef-flow { to { stroke-dashoffset: -20; } }

@@ -234,9 +234,9 @@ func (d *Decoder) applyCellBroadcast(vs *state.VehicleState, f canbus.Frame) boo
 		return false
 	}
 	now := time.Now()
-	vs.UpdateOrion(func(o *state.OrionState) {
+	idx := int(cell.ID)
+	vs.UpdateOrionCell(idx, func(o *state.OrionState) {
 		ensureCells(o, n, d.cell.Modules, d.cell.Taps)
-		idx := int(cell.ID)
 		o.Cells[idx] = cell
 		o.Cells[idx].SeenAt = now
 		o.CellsSeenAt = now

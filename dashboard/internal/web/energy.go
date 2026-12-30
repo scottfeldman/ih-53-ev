@@ -64,12 +64,13 @@ func diagnoseEnergy(s state.Snapshot) energyView {
 		mode = energyDrive
 	}
 
+	packA := displayPackA(o.PackA)
 	v := energyView{
 		Mode:      mode,
 		PackStale: packStale,
 		DCDC:      !packStale && o.K4Closed(),
 		Moving:    motorSpin || (speedOK && mph >= 1),
-		Flowing:   !packStale && math.Abs(o.PackA) >= 0.05, // 0.0 A display
+		Flowing:   !packStale && math.Abs(packA) >= 0.25,
 		X1Offline: h.Stale(),
 	}
 	switch mode {
@@ -89,25 +90,17 @@ func diagnoseEnergy(s state.Snapshot) energyView {
 	if packStale {
 		v.Meta = "—"
 	} else {
-		v.Meta = fmt.Sprintf("%.1f kW · %.0f%%", o.PackKW(), o.SOCPct)
+		kw := o.PackV * packA / 1000.0
+		if math.Abs(kw) < 0.05 {
+			kw = 0
+		}
+		v.Meta = fmt.Sprintf("%.1f kW · %.0f%%", kw, o.SOCPct)
 	}
 	return v
 }
 
-// EnergyCard renders the overhead vehicle energy-flow monitor.
-// The SVG stays mounted; HTMX only replaces #energy-state so CSS flow
-// animations keep running across 400 ms polls.
-func EnergyCard(s state.Snapshot) Node {
-	return Div(Class("energy-inner"),
-		EnergyState(s),
-		EnergyDiagramSVG(),
-	)
-}
-
-// EnergyState is the HTMX-polled mode/label strip that drives diagram CSS.
-func EnergyState(s state.Snapshot) Node {
-	v := diagnoseEnergy(s)
-	cls := "energy-state mode-" + string(v.Mode)
+func energyStateClasses(v energyView) string {
+	cls := "mode-" + string(v.Mode)
 	if v.DCDC {
 		cls += " dcdc-on"
 	}
@@ -120,17 +113,33 @@ func EnergyState(s state.Snapshot) Node {
 	if v.X1Offline {
 		cls += " x1-off"
 	}
+	return cls
+}
+
+// EnergyCard renders the overhead vehicle energy-flow monitor.
+func EnergyCard(s state.Snapshot) Node {
+	return Div(Class("energy-inner"),
+		EnergyState(s),
+		EnergyDiagramSVG(),
+	)
+}
+
+// EnergyState renders the mode/label strip inside EnergyCard.
+func EnergyState(s state.Snapshot) Node {
+	return renderEnergyState(diagnoseEnergy(s))
+}
+
+func renderEnergyState(v energyView) Node {
+	cls := "energy-state " + energyStateClasses(v)
 	return Div(
 		ID("energy-state"),
 		Class(cls),
-		Attr("hx-get", "/partials/energy"),
-		Attr("hx-trigger", "every 400ms"),
-		Attr("hx-swap", "outerHTML"),
+		Attr("data-c", "eng.state"),
 		Div(Class("energy-head"),
 			Span(Class("card-label"), Text("ENERGY FLOW")),
 			Div(Class("energy-head-r"),
-				Span(Class("sum-meta tnum"), Text(v.Meta)),
-				Span(Class("badge "+v.Tone), Text(v.Badge)),
+				Span(Class("sum-meta tnum"), Attr("data-t", "eng.meta"), Text(v.Meta)),
+				Span(Class("badge "+v.Tone), Attr("data-t", "eng.badge"), Attr("data-c", "eng.badge"), Text(v.Badge)),
 			),
 		),
 	)

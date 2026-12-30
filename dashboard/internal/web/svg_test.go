@@ -314,7 +314,7 @@ func TestFaultBannerShowsInterlockDTC(t *testing.T) {
 	if !strings.Contains(page, `class="fault-banner tone-fault"`) {
 		t.Fatal("faulted dash should render the navbar fault banner")
 	}
-	if !strings.Contains(page, "body:has(.fault-banner.tone-fault)::after") {
+	if !strings.Contains(page, `<body class="has-fault">`) || !strings.Contains(page, "body.has-fault::after") {
 		t.Fatal("faulted dash should tint the page edges red")
 	}
 }
