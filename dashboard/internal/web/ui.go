@@ -3,12 +3,11 @@ package web
 import (
 	"fmt"
 	"math"
-	"time"
 
 	. "github.com/maragudk/gomponents"
 	. "github.com/maragudk/gomponents/html"
 
-	"github.com/sfeldma/ih-53-ev/dashboard/internal/orion"
+	"github.com/sfeldma/ih-53-ev/dashboard/internal/canmap"
 	"github.com/sfeldma/ih-53-ev/dashboard/internal/state"
 )
 
@@ -471,18 +470,16 @@ func FaultBanner(s state.Snapshot) Node {
 
 func faultBannerDetail(s state.Snapshot, mil bool) string {
 	parts := []string{}
-	if len(s.Orion.DTCs) > 0 {
-		label := orion.DTCLabel(s.Orion.DTCs[0])
+	if !s.Orion.FaultsStale() && len(s.Orion.DTCs) > 0 {
+		label := s.Orion.DTCs[0]
 		if extra := len(s.Orion.DTCs) - 1; extra > 0 {
 			label = fmt.Sprintf("%s +%d", label, extra)
 		}
 		parts = append(parts, label)
 	} else if mil {
-		msg := "reading Orion DTCs…"
-		if s.Orion.OBD2Busy {
-			msg = "close CANdapter utility to read DTCs"
-		} else if !s.Orion.FaultsSeenAt.IsZero() {
-			msg = "no stored DTC"
+		msg := "Orion fault, code not on CAN: check Orion utility"
+		if s.Orion.FaultsStale() {
+			msg = "Orion fault, trouble code broadcast missing"
 		}
 		parts = append(parts, msg)
 	}
@@ -538,7 +535,7 @@ func CellsCard(s state.Snapshot) Node {
 	summary := "NO DATA"
 	balCount := 0
 	for _, c := range s.Orion.Cells {
-		if c.Fresh(3*time.Second) && c.VoltageV >= 0.5 && c.Shunting {
+		if c.Fresh(state.CellStale) && c.VoltageV >= 0.5 && c.Shunting {
 			balCount++
 		}
 	}
@@ -590,7 +587,7 @@ func cellGrid(s state.Snapshot) Node {
 			label := "—"
 			if idx < len(cells) {
 				cell := cells[idx]
-				if cell.Fresh(3*time.Second) && cell.VoltageV >= 0.5 {
+				if cell.Fresh(state.CellStale) && cell.VoltageV >= 0.5 {
 					label = fmt.Sprintf("%.3f", cell.VoltageV)
 					if cell.Shunting {
 						cls += " bal"
@@ -645,7 +642,7 @@ func CellPopupCard(s state.Snapshot, idx int) Node {
 	vStr, ocvStr, sagStr, irStr, balStr := "NO DATA", "Open: —", "Sag: —", "IR: —", "Balance: —"
 	if idx >= 0 && idx < len(s.Orion.Cells) {
 		c := s.Orion.Cells[idx]
-		if c.Fresh(3*time.Second) && c.VoltageV >= 0.5 {
+		if c.Fresh(state.CellStale) && c.VoltageV >= 0.5 {
 			vStr = fmt.Sprintf("%.3f V", c.VoltageV)
 			ocvStr = fmt.Sprintf("Open: %.3f V", c.OpenVoltageV)
 			sagStr = fmt.Sprintf("Sag: %.1f mV", (c.OpenVoltageV-c.VoltageV)*1000)
@@ -674,7 +671,7 @@ func CellPopupCard(s state.Snapshot, idx int) Node {
 }
 
 // CANDump renders the full-width live decoded CAN bus monitor tab.
-func CANDump(frames []state.CANFrame, total uint64, hz float64, live bool) Node {
+func CANDump(frames []state.CANFrame, total uint64, hz float64, live bool, cm *canmap.File) Node {
 	ids := map[uint32]struct{}{}
 	for _, f := range frames {
 		ids[f.ID] = struct{}{}
@@ -695,7 +692,7 @@ func CANDump(frames []state.CANFrame, total uint64, hz float64, live bool) Node 
 			Span(Class("can-dec"), Text("decode")),
 		))
 		for _, f := range frames {
-			dec := decodeCAN(f)
+			dec := cm.Describe(f.ID, f.Ext, f.Data[:f.Len])
 			if dec == "" {
 				dec = "—"
 			}

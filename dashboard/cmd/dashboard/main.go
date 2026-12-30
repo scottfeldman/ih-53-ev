@@ -12,6 +12,7 @@ import (
 
 	"github.com/sfeldma/ih-53-ev/dashboard/internal/canbus"
 	"github.com/sfeldma/ih-53-ev/dashboard/internal/canmap"
+	"github.com/sfeldma/ih-53-ev/dashboard/internal/charger"
 	"github.com/sfeldma/ih-53-ev/dashboard/internal/gps"
 	"github.com/sfeldma/ih-53-ev/dashboard/internal/hyper"
 	"github.com/sfeldma/ih-53-ev/dashboard/internal/orion"
@@ -33,11 +34,15 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
-	var clearer *orion.Clearer
 	mapPath := *canmapPath
 	if mapPath == "" {
 		mapPath = findCanmap()
 	}
+	cm, err := canmap.Load(mapPath)
+	if err != nil {
+		log.Fatalf("canmap %s: %v", mapPath, err)
+	}
+	cm.ApplyStaleTimeouts()
 
 	if *demo {
 		log.Printf("demo mode: synthetic state, no CAN")
@@ -61,27 +66,19 @@ func main() {
 		}
 		defer bus.Close()
 
-		cm, err := canmap.Load(mapPath)
-		if err != nil {
-			log.Fatalf("canmap %s: %v", mapPath, err)
-		}
 		od := orion.NewDecoder(&cm.Orion)
 		hd := hyper.NewDecoder(&cm.Hyper)
-		clearer = orion.NewClearer(bus, vs)
-		clearer.Start()
-		defer clearer.Stop()
 
 		demux := &pipeline.Demux{
-			Bus:       bus,
-			State:     vs,
-			Orion:     od,
-			Clear:     clearer,
-			Hyper:     hd,
-			ChargerSA: cm.Orion.J1939SA,
-			LogAll:    *logAll,
+			Bus:     bus,
+			State:   vs,
+			Orion:   od,
+			Hyper:   hd,
+			Charger: charger.NewDecoder(&cm.Charger),
+			LogAll:  *logAll,
 		}
 		go demux.Run(ctx)
-		log.Printf("can %s @ 250 kbps: Orion broadcasts listen-only (J1939 SA 0x%02X); OBD2 DTC poll is sole TX", *iface, cm.Orion.J1939SA)
+		log.Printf("can %s @ 250 kbps: listen-only", *iface)
 		if *gpsdAddr != "" {
 			gc := &gps.Client{Addr: *gpsdAddr, State: vs}
 			go gc.Run(ctx)
@@ -89,6 +86,7 @@ func main() {
 	}
 
 	srv := web.New(vs)
+	srv.CANMap = cm
 	go func() {
 		<-ctx.Done()
 		_ = srv.Shutdown()

@@ -5,11 +5,28 @@ import (
 	"time"
 )
 
-const (
+// CAN data older than this is shown as no data. main sets these from the
+// stale_timeout_ms values in canmap.yaml before anything reads them.
+var (
 	OrionStale   = 2 * time.Second
 	ChargerStale = 2 * time.Second
 	HyperStale   = 1 * time.Second
-	GPSStale     = 3 * time.Second
+	CellStale    = 3 * time.Second
+)
+
+const GPSStale = 3 * time.Second
+
+// Flags in OrionState.RelayState. These are the dashboard's own; the decoder
+// sets them from the bit positions in canmap.yaml.
+const (
+	RelayDischarge     uint16 = 1 << 0
+	RelayCharge        uint16 = 1 << 1
+	RelayChargerSafety uint16 = 1 << 2
+	RelayMIL           uint16 = 1 << 3
+	RelayAlwaysOn      uint16 = 1 << 5
+	RelayReadyPower    uint16 = 1 << 6
+	RelayChargePower   uint16 = 1 << 7
+	RelayChargeMode    uint16 = 1 << 10
 )
 
 // VehicleState holds the latest decoded telemetry from the CAN bus.
@@ -67,13 +84,11 @@ type OrionState struct {
 	CellModules    int
 	CellTaps       int
 	CellsSeenAt    time.Time
-	FaultCount     int
-	DTCs           []string
-	OBD2Busy       bool // another tool is talking OBD2 on CAN1
+	DTCs           []string // active trouble codes, "P0ACA · Charge Interlock Fault"
 	SeenAt         time.Time
 	PackSeenAt     time.Time // last pack V/A/SOC broadcast (0x6B0)
-	BroadcastAt    time.Time // last matching canmap broadcast (not OBD2 poll)
-	FaultsSeenAt   time.Time
+	BroadcastAt    time.Time // last matching canmap broadcast
+	FaultsSeenAt   time.Time // last trouble code broadcast
 }
 
 // CellTap is one Orion voltage-sense group (Tesla module tap).
@@ -102,14 +117,18 @@ func (o OrionState) J1772Stale() bool {
 	return o.J1772SeenAt.IsZero() || time.Since(o.J1772SeenAt) > OrionStale
 }
 
-func (o OrionState) DischargeRelay() bool  { return o.RelayState&(1<<0) != 0 }
-func (o OrionState) ChargeRelay() bool     { return o.RelayState&(1<<1) != 0 }
-func (o OrionState) ChargerSafety() bool   { return o.RelayState&(1<<2) != 0 }
-func (o OrionState) MILActive() bool       { return o.RelayState&(1<<3) != 0 }
-func (o OrionState) AlwaysOn() bool        { return o.RelayState&(1<<5) != 0 }
-func (o OrionState) IsReadyInput() bool    { return o.RelayState&(1<<6) != 0 }
-func (o OrionState) IsChargingInput() bool { return o.RelayState&(1<<7) != 0 }
-func (o OrionState) ChargeMode() bool      { return o.RelayState&(1<<10) != 0 }
+func (o OrionState) FaultsStale() bool {
+	return o.FaultsSeenAt.IsZero() || time.Since(o.FaultsSeenAt) > OrionStale
+}
+
+func (o OrionState) DischargeRelay() bool  { return o.RelayState&RelayDischarge != 0 }
+func (o OrionState) ChargeRelay() bool     { return o.RelayState&RelayCharge != 0 }
+func (o OrionState) ChargerSafety() bool   { return o.RelayState&RelayChargerSafety != 0 }
+func (o OrionState) MILActive() bool       { return o.RelayState&RelayMIL != 0 }
+func (o OrionState) AlwaysOn() bool        { return o.RelayState&RelayAlwaysOn != 0 }
+func (o OrionState) IsReadyInput() bool    { return o.RelayState&RelayReadyPower != 0 }
+func (o OrionState) IsChargingInput() bool { return o.RelayState&RelayChargePower != 0 }
+func (o OrionState) ChargeMode() bool      { return o.RelayState&RelayChargeMode != 0 }
 
 // Vehicle contactor coils inferred from Orion Relay_State.
 // K2: Ready Power AND Discharge Enable.
@@ -239,7 +258,7 @@ func (s Snapshot) Speed() (mph float64, source string, ok bool) {
 }
 
 func (s Snapshot) AnyFault() bool {
-	if !s.Orion.Stale() && (s.Orion.FaultCount > 0 || len(s.Orion.DTCs) > 0 || (!s.Orion.PackStale() && s.Orion.MILActive())) {
+	if !s.Orion.Stale() && ((!s.Orion.FaultsStale() && len(s.Orion.DTCs) > 0) || (!s.Orion.PackStale() && s.Orion.MILActive())) {
 		return true
 	}
 	if !s.Charger.Stale() && (s.Charger.CommError || s.Charger.HardwareError || s.Charger.HighTempProt) {

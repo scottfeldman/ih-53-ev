@@ -12,11 +12,13 @@ import (
 	. "github.com/maragudk/gomponents"
 	. "github.com/maragudk/gomponents/html"
 
+	"github.com/sfeldma/ih-53-ev/dashboard/internal/canmap"
 	"github.com/sfeldma/ih-53-ev/dashboard/internal/state"
 )
 
 type Server struct {
 	State        *state.VehicleState
+	CANMap       *canmap.File // CAN tab decode text; nil leaves it blank
 	app          *fiber.App
 	schematicPDF string
 }
@@ -114,7 +116,7 @@ func (s *Server) handleDashPage(c *fiber.Ctx) error {
 func (s *Server) handleCANPage(c *fiber.Ctx) error {
 	snap := s.State.Snapshot()
 	frames, total, hz := s.State.CANDump()
-	return render(c, pageShell("CAN", "can", currentTheme(c), snap, CANDump(frames, total, hz, true)))
+	return render(c, pageShell("CAN", "can", currentTheme(c), snap, CANDump(frames, total, hz, true, s.CANMap)))
 }
 
 func (s *Server) handleDashView(c *fiber.Ctx) error {
@@ -124,7 +126,7 @@ func (s *Server) handleDashView(c *fiber.Ctx) error {
 
 func (s *Server) handleCANView(c *fiber.Ctx) error {
 	frames, total, hz := s.State.CANDump()
-	return render(c, NavTabs("can", true), CANDump(frames, total, hz, true))
+	return render(c, NavTabs("can", true), CANDump(frames, total, hz, true, s.CANMap))
 }
 
 func (s *Server) handleSchematicPage(c *fiber.Ctx) error {
@@ -237,7 +239,7 @@ func (s *Server) handleCellPopupPartial(c *fiber.Ctx) error {
 
 func (s *Server) handleCANPartial(c *fiber.Ctx) error {
 	frames, total, hz := s.State.CANDump()
-	return render(c, CANDump(frames, total, hz, c.Query("live") != "0"))
+	return render(c, CANDump(frames, total, hz, c.Query("live") != "0", s.CANMap))
 }
 
 func (s *Server) handleThemeToggle(c *fiber.Ctx) error {

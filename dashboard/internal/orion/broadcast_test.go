@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/sfeldma/ih-53-ev/dashboard/internal/canbus"
 	"github.com/sfeldma/ih-53-ev/dashboard/internal/state"
@@ -53,9 +55,6 @@ func TestBroadcastDrive(t *testing.T) {
 	}
 	if o.PackA != 42 {
 		t.Errorf("A=%v", o.PackA)
-	}
-	if o.RelayState != 0x01B7 {
-		t.Errorf("RelayState=0x%04X", o.RelayState)
 	}
 	if !o.DischargeRelay() || !o.ChargeRelay() || !o.ChargerSafety() || !o.AlwaysOn() || !o.IsChargingInput() || o.MILActive() {
 		t.Errorf("relay bit helpers wrong for 0x%04X", o.RelayState)
@@ -186,5 +185,46 @@ func TestUnknownID(t *testing.T) {
 	vs := &state.VehicleState{}
 	if d.Apply(vs, canbus.Frame{ID: 0x7E3, Data: make([]byte, 8)}) {
 		t.Fatal("must ignore OBD2 IDs")
+	}
+}
+
+func TestBroadcastTroubleCodes(t *testing.T) {
+	d := NewDecoder(testBroadcastMap(t))
+	vs := &state.VehicleState{}
+	apply := func(data ...byte) []string {
+		t.Helper()
+		if !d.Apply(vs, canbus.Frame{ID: 0x6B5, Data: data}) {
+			t.Fatal("6B5")
+		}
+		return vs.Snapshot().Orion.DTCs
+	}
+
+	// P0A07 is DTC Status #1 bit 1, P0A06 is DTC Status #2 bit 16.
+	got := apply(0x00, 0x01, 0x80, 0x00, 0x01, 0, 0, 0)
+	want := []string{
+		"P0A07 · Discharge Limit Enforcement Fault",
+		"P0A06 · Charge Limit Enforcement Fault",
+		"P0ACA · Charge Interlock Fault",
+	}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("got %v", got)
+	}
+	if !vs.Snapshot().AnyFault() {
+		t.Fatal("active code should be a fault")
+	}
+	if got := apply(0, 0, 0, 0, 0, 0, 0, 0); len(got) != 0 {
+		t.Fatalf("cleared codes still shown: %v", got)
+	}
+	if vs.Snapshot().AnyFault() {
+		t.Fatal("no fault expected")
+	}
+	if got := apply(0x07, 0xFF, 0xFF, 0xFF, 0x01, 0, 0, 0); len(got) != 28 {
+		t.Fatalf("%d codes, want 28", len(got))
+	}
+
+	// Codes must not outlive the broadcast.
+	vs.UpdateOrion(func(o *state.OrionState) { o.FaultsSeenAt = time.Now().Add(-time.Minute) })
+	if vs.Snapshot().AnyFault() {
+		t.Fatal("stale codes should not count as a fault")
 	}
 }

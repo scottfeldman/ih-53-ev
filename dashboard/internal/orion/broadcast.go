@@ -1,119 +1,94 @@
 package orion
 
 import (
-	"encoding/binary"
 	"fmt"
 	"time"
 
 	"github.com/sfeldma/ih-53-ev/dashboard/internal/canbus"
+	"github.com/sfeldma/ih-53-ev/dashboard/internal/layout"
 	"github.com/sfeldma/ih-53-ev/dashboard/internal/state"
 )
 
-const (
-	DefaultCellBroadcastID = 0x36
-	DefaultCellCount       = 30 // 5 Tesla modules × 6 taps
-	DefaultJ1939SA         = 0xF3
-	DefaultOBD2ID          = 0x7E3
-)
-
-// Field is one value in a custom Orion broadcast frame.
-type Field struct {
-	Name  string  `yaml:"name"`
-	Byte  int     `yaml:"byte"`
-	Type  string  `yaml:"type"` // u8, i8, u16, i16
-	Scale float64 `yaml:"scale"`
-	Add   float64 `yaml:"add"`
-	Unit  string  `yaml:"unit"`
-}
-
-// Message is one programmable Orion CAN broadcast.
-type Message struct {
-	ID     uint32  `yaml:"id"`
-	RateMS int     `yaml:"rate_ms"`
-	Endian string  `yaml:"endian"` // be (default) or le
-	Fields []Field `yaml:"fields"`
+// BroadcastMap is the orion: section of canmap.yaml.
+type BroadcastMap struct {
+	Messages       []layout.Message `yaml:"messages"`
+	CellBroadcast  CellBroadcast    `yaml:"cell_broadcast"`
+	StaleTimeoutMS int              `yaml:"stale_timeout_ms"`
 }
 
 // CellBroadcast is Orion's sequential Battery Cell Broadcast Message.
 // Enable in Orion utility → CANBUS Settings → Enable Battery Cell Broadcast.
 type CellBroadcast struct {
-	ID        uint32 `yaml:"id"`
-	CellCount int    `yaml:"cell_count"`
-	Modules   int    `yaml:"modules"`
-	Taps      int    `yaml:"taps_per_module"`
+	layout.Message `yaml:",inline"`
+	StaleTimeoutMS int `yaml:"stale_timeout_ms"`
+	Modules        int `yaml:"modules"`
+	Taps           int `yaml:"taps_per_module"`
 }
 
-// BroadcastMap is the orion: section of canmap.yaml.
-type BroadcastMap struct {
-	Messages       []Message     `yaml:"messages"`
-	CellBroadcast  CellBroadcast `yaml:"cell_broadcast"`
-	StaleTimeoutMS int           `yaml:"stale_timeout_ms"`
-	J1939SA        uint8         `yaml:"j1939_sa"`
-	OBD2ID         uint32        `yaml:"obd2_id"`
+// relayFlags maps canmap.yaml field names to OrionState.RelayState flags.
+var relayFlags = map[string]uint16{
+	"discharge_relay": state.RelayDischarge,
+	"charge_relay":    state.RelayCharge,
+	"charger_safety":  state.RelayChargerSafety,
+	"mil_active":      state.RelayMIL,
+	"always_on":       state.RelayAlwaysOn,
+	"ready_power":     state.RelayReadyPower,
+	"charge_power":    state.RelayChargePower,
+	"charge_mode":     state.RelayChargeMode,
 }
+
+var messageFields = []string{
+	"pack_a", "pack_v", "soc_pct", "relay_state",
+	"discharge_relay", "charge_relay", "charger_safety", "mil_active",
+	"always_on", "ready_power", "charge_power", "charge_mode",
+	"dcl", "ccl", "high_temp_c", "low_temp_c", "avg_temp_c",
+	"pack_ah", "dod_pct", "soh_pct", "pack_cycles",
+	"pack_open_v", "pack_summed_v", "pack_resistance_ohm", "supply_v",
+	"j1772_plug_state", "j1772_ac_limit_a", "j1772_ac_power_w", "j1772_ac_v",
+	"cell_min_v", "cell_max_v",
+}
+
+var cellFields = []string{"cell_id", "cell_v", "cell_shunting", "cell_ir_mohm", "cell_open_v"}
 
 func (m *BroadcastMap) Normalize() error {
-	if m.StaleTimeoutMS == 0 {
-		m.StaleTimeoutMS = 2000
+	if m.StaleTimeoutMS <= 0 {
+		return fmt.Errorf("stale_timeout_ms is required")
 	}
-	if m.J1939SA == 0 {
-		m.J1939SA = DefaultJ1939SA
-	}
-	if m.OBD2ID == 0 {
-		m.OBD2ID = DefaultOBD2ID
-	}
-	if m.CellBroadcast.ID == 0 {
-		m.CellBroadcast.ID = DefaultCellBroadcastID
-	}
-	if m.CellBroadcast.Modules == 0 {
-		m.CellBroadcast.Modules = 5
-	}
-	if m.CellBroadcast.Taps == 0 {
-		m.CellBroadcast.Taps = 6
-	}
-	if m.CellBroadcast.CellCount == 0 {
-		m.CellBroadcast.CellCount = m.CellBroadcast.Modules * m.CellBroadcast.Taps
-	}
+	faults := uint32(0)
 	for i := range m.Messages {
-		msg := &m.Messages[i]
-		if msg.ID == 0 {
-			return fmt.Errorf("message %d: missing id", i)
+		if err := m.Messages[i].Normalize("be", messageFields); err != nil {
+			return err
 		}
-		if msg.Endian == "" {
-			msg.Endian = "be"
-		}
-		if msg.Endian != "be" && msg.Endian != "le" {
-			return fmt.Errorf("message 0x%X: endian must be be or le", msg.ID)
-		}
-		for j := range msg.Fields {
-			f := &msg.Fields[j]
-			if f.Scale == 0 {
-				f.Scale = 1
+		if m.Messages[i].HasFaults() {
+			if faults != 0 {
+				return fmt.Errorf("messages 0x%X and 0x%X both have fault fields; put them in one", faults, m.Messages[i].ID)
 			}
+			faults = m.Messages[i].ID
 		}
+	}
+	cb := &m.CellBroadcast
+	if cb.StaleTimeoutMS <= 0 || cb.Modules <= 0 || cb.Taps <= 0 {
+		return fmt.Errorf("cell_broadcast: stale_timeout_ms, modules and taps_per_module are required")
+	}
+	if err := cb.Message.Normalize("be", cellFields); err != nil {
+		return fmt.Errorf("cell_broadcast: %w", err)
 	}
 	return nil
 }
 
 // Decoder applies Orion custom broadcasts and cell broadcast frames.
 type Decoder struct {
-	byID    map[uint32]Message
-	cellID  uint32
-	cellN   int
-	modules int
-	taps    int
+	byID map[uint32]*layout.Message
+	cell CellBroadcast
 }
 
 func NewDecoder(m *BroadcastMap) *Decoder {
 	d := &Decoder{
-		byID:    make(map[uint32]Message, len(m.Messages)),
-		cellID:  m.CellBroadcast.ID,
-		cellN:   m.CellBroadcast.CellCount,
-		modules: m.CellBroadcast.Modules,
-		taps:    m.CellBroadcast.Taps,
+		byID: make(map[uint32]*layout.Message, len(m.Messages)),
+		cell: m.CellBroadcast,
 	}
-	for _, msg := range m.Messages {
-		d.byID[msg.ID] = msg
+	for i := range m.Messages {
+		d.byID[m.Messages[i].ID] = &m.Messages[i]
 	}
 	return d
 }
@@ -122,20 +97,16 @@ func (d *Decoder) Apply(vs *state.VehicleState, f canbus.Frame) bool {
 	if f.Ext {
 		return false
 	}
-	if f.ID == d.cellID {
+	if f.ID == d.cell.ID {
 		return d.applyCellBroadcast(vs, f)
 	}
 	msg, ok := d.byID[f.ID]
 	if !ok {
 		return false
 	}
-	vals := make(map[string]float64, len(msg.Fields))
-	for _, field := range msg.Fields {
-		v, err := readField(f.Data, field, msg.Endian)
-		if err != nil {
-			return false
-		}
-		vals[field.Name] = v
+	vals, err := msg.Decode(f.Data)
+	if err != nil {
+		return false
 	}
 	now := time.Now()
 	vs.UpdateOrion(func(o *state.OrionState) {
@@ -152,8 +123,13 @@ func (d *Decoder) Apply(vs *state.VehicleState, f canbus.Frame) bool {
 			o.PackA = v
 			pack = true
 		}
-		if v, ok := vals["relay_state"]; ok {
-			o.RelayState = uint16(v)
+		for name, flag := range relayFlags {
+			if v, ok := vals[name]; ok {
+				o.RelayState &^= flag
+				if v != 0 {
+					o.RelayState |= flag
+				}
+			}
 		}
 		if pack {
 			o.PackSeenAt = now
@@ -228,8 +204,12 @@ func (d *Decoder) Apply(vs *state.VehicleState, f canbus.Frame) bool {
 			o.CellMaxV = v
 			o.CellDeltaV = o.CellMaxV - o.CellMinV
 		}
-		if v, ok := vals["fault_count"]; ok {
-			o.FaultCount = int(v)
+		if msg.HasFaults() {
+			o.DTCs = nil
+			for _, f := range msg.Faults(vals) {
+				o.DTCs = append(o.DTCs, f.Name+" · "+f.Fault)
+			}
+			o.FaultsSeenAt = now
 		}
 		o.SeenAt = now
 		o.BroadcastAt = now
@@ -238,16 +218,24 @@ func (d *Decoder) Apply(vs *state.VehicleState, f canbus.Frame) bool {
 }
 
 func (d *Decoder) applyCellBroadcast(vs *state.VehicleState, f canbus.Frame) bool {
-	cell, ok := DecodeCellBroadcast(d.cellID, f.Data)
-	if !ok {
+	vals, err := d.cell.Decode(f.Data)
+	if err != nil {
 		return false
 	}
-	if int(cell.ID) >= d.cellN {
+	cell := state.CellTap{
+		ID:             uint8(vals["cell_id"]),
+		VoltageV:       vals["cell_v"],
+		OpenVoltageV:   vals["cell_open_v"],
+		ResistancemOhm: vals["cell_ir_mohm"],
+		Shunting:       vals["cell_shunting"] != 0,
+	}
+	n := d.cell.Modules * d.cell.Taps
+	if int(cell.ID) >= n {
 		return false
 	}
 	now := time.Now()
 	vs.UpdateOrion(func(o *state.OrionState) {
-		ensureCells(o, d.cellN, d.modules, d.taps)
+		ensureCells(o, n, d.cell.Modules, d.cell.Taps)
 		idx := int(cell.ID)
 		o.Cells[idx] = cell
 		o.Cells[idx].SeenAt = now
@@ -298,96 +286,4 @@ func recomputeCellSummary(o *state.OrionState) {
 	o.CellMinV = minV
 	o.CellMaxV = maxV
 	o.CellDeltaV = maxV - minV
-}
-
-// DecodeCellBroadcast parses one Orion Battery Cell Broadcast frame.
-// Format (big-endian words): cell ID, instant V (0.1 mV), IR (0.01 mΩ) with
-// MSB of byte3 = shunting, open V (0.1 mV), checksum.
-// Checksum = (canID + 8 + sum(bytes[0:7])) & 0xFF
-func DecodeCellBroadcast(canID uint32, data []byte) (state.CellTap, bool) {
-	if len(data) < 8 {
-		return state.CellTap{}, false
-	}
-	sum := int(canID) + 8
-	for i := 0; i < 7; i++ {
-		sum += int(data[i])
-	}
-	if byte(sum&0xFF) != data[7] {
-		return state.CellTap{}, false
-	}
-	id := data[0]
-	inst := binary.BigEndian.Uint16(data[1:3])
-	irWord := binary.BigEndian.Uint16(data[3:5])
-	shunting := data[3]&0x80 != 0
-	irRaw := irWord & 0x7FFF
-	openV := binary.BigEndian.Uint16(data[5:7])
-	return state.CellTap{
-		ID:             id,
-		VoltageV:       float64(inst) * 0.0001, // 0.1 mV
-		OpenVoltageV:   float64(openV) * 0.0001,
-		ResistancemOhm: float64(irRaw) * 0.01,
-		Shunting:       shunting,
-	}, true
-}
-
-// EncodeCellBroadcast builds a frame for tests (valid checksum).
-func EncodeCellBroadcast(canID uint32, cell state.CellTap) []byte {
-	data := make([]byte, 8)
-	data[0] = cell.ID
-	binary.BigEndian.PutUint16(data[1:3], uint16(cell.VoltageV/0.0001+0.5))
-	ir := uint16(cell.ResistancemOhm/0.01 + 0.5)
-	if ir > 0x7FFF {
-		ir = 0x7FFF
-	}
-	if cell.Shunting {
-		ir |= 0x8000
-	}
-	binary.BigEndian.PutUint16(data[3:5], ir)
-	binary.BigEndian.PutUint16(data[5:7], uint16(cell.OpenVoltageV/0.0001+0.5))
-	sum := int(canID) + 8
-	for i := 0; i < 7; i++ {
-		sum += int(data[i])
-	}
-	data[7] = byte(sum & 0xFF)
-	return data
-}
-
-func readField(data []byte, f Field, endian string) (float64, error) {
-	be := endian != "le"
-	switch f.Type {
-	case "u8":
-		if f.Byte >= len(data) {
-			return 0, fmt.Errorf("%s: short", f.Name)
-		}
-		return float64(data[f.Byte])*f.Scale + f.Add, nil
-	case "i8":
-		if f.Byte >= len(data) {
-			return 0, fmt.Errorf("%s: short", f.Name)
-		}
-		return float64(int8(data[f.Byte]))*f.Scale + f.Add, nil
-	case "u16":
-		if f.Byte+1 >= len(data) {
-			return 0, fmt.Errorf("%s: short", f.Name)
-		}
-		var raw uint16
-		if be {
-			raw = binary.BigEndian.Uint16(data[f.Byte : f.Byte+2])
-		} else {
-			raw = binary.LittleEndian.Uint16(data[f.Byte : f.Byte+2])
-		}
-		return float64(raw)*f.Scale + f.Add, nil
-	case "i16":
-		if f.Byte+1 >= len(data) {
-			return 0, fmt.Errorf("%s: short", f.Name)
-		}
-		var raw uint16
-		if be {
-			raw = binary.BigEndian.Uint16(data[f.Byte : f.Byte+2])
-		} else {
-			raw = binary.LittleEndian.Uint16(data[f.Byte : f.Byte+2])
-		}
-		return float64(int16(raw))*f.Scale + f.Add, nil
-	default:
-		return 0, fmt.Errorf("%s: unknown type %q", f.Name, f.Type)
-	}
 }

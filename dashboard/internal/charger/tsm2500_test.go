@@ -2,8 +2,43 @@ package charger
 
 import (
 	"encoding/binary"
+	"os"
+	"path/filepath"
 	"testing"
+
+	"github.com/sfeldma/ih-53-ev/dashboard/internal/canbus"
+	"github.com/sfeldma/ih-53-ev/dashboard/internal/state"
+	"gopkg.in/yaml.v3"
 )
+
+const statusID = 0x18EBF340
+
+func testMap(t *testing.T) *Map {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "canmap.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root struct {
+		Charger Map `yaml:"charger"`
+	}
+	if err := yaml.Unmarshal(b, &root); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Charger.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	return &root.Charger
+}
+
+func decode(t *testing.T, data []byte) state.ChargerState {
+	t.Helper()
+	vs := &state.VehicleState{}
+	if !NewDecoder(testMap(t)).Apply(vs, canbus.Frame{ID: statusID, Ext: true, Data: data}) {
+		t.Fatal("expected apply")
+	}
+	return vs.Snapshot().Charger
+}
 
 func TestDecodeStatusCharging(t *testing.T) {
 	data := make([]byte, 8)
@@ -15,10 +50,7 @@ func TestDecodeStatusCharging(t *testing.T) {
 	binary.LittleEndian.PutUint16(data[4:6], 32015) // 32015*0.1 - 3200 = 1.5 A
 	data[6] = 80                                    // 40 °C
 
-	cs, err := DecodeStatus(data)
-	if err != nil {
-		t.Fatal(err)
-	}
+	cs := decode(t, data)
 	if !cs.Charging {
 		t.Error("expected charging")
 	}
@@ -46,10 +78,7 @@ func TestDecodeStatusErrors(t *testing.T) {
 	binary.LittleEndian.PutUint16(data[4:6], 32000) // 0 A
 	data[6] = 40                                    // 0 °C
 
-	cs, err := DecodeStatus(data)
-	if err != nil {
-		t.Fatal(err)
-	}
+	cs := decode(t, data)
 	if !cs.HighTempProt {
 		t.Error("expected high temp protect")
 	}
@@ -64,21 +93,16 @@ func TestDecodeStatusErrors(t *testing.T) {
 	}
 }
 
-func TestStatusIDForJ1939SA(t *testing.T) {
-	if StatusID(0xF3) != 0x18EBF340 {
-		t.Fatalf("F3 → %08X", StatusID(0xF3))
-	}
-	if StatusID(0x24) != 0x18EB2440 {
-		t.Fatalf("24 → %08X", StatusID(0x24))
-	}
-	if ControlID(0xF3) != 0x18E540F3 {
-		t.Fatalf("ctrl F3 → %08X", ControlID(0xF3))
-	}
-}
-
-func TestDecodeShort(t *testing.T) {
-	_, err := DecodeStatus([]byte{1, 2, 3})
-	if err == nil {
-		t.Fatal("expected error")
+func TestIgnoresOtherFrames(t *testing.T) {
+	d := NewDecoder(testMap(t))
+	vs := &state.VehicleState{}
+	for _, f := range []canbus.Frame{
+		{ID: statusID, Ext: true, Data: []byte{1, 2, 3}}, // short
+		{ID: 0x18EB2440, Ext: true, Data: make([]byte, 8)},
+		{ID: statusID, Data: make([]byte, 8)}, // not extended
+	} {
+		if d.Apply(vs, f) {
+			t.Errorf("should ignore %s", canbus.FormatFrame(f))
+		}
 	}
 }

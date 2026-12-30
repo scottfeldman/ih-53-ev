@@ -283,8 +283,7 @@ func TestFaultBannerShowsInterlockDTC(t *testing.T) {
 	vs.Demo()
 	vs.UpdateOrion(func(o *state.OrionState) {
 		o.RelayState |= 1 << 3
-		o.DTCs = []string{"P0ACA"}
-		o.FaultCount = 1
+		o.DTCs = []string{"P0ACA · Charge Interlock Fault"}
 		o.FaultsSeenAt = time.Now()
 	})
 	srv := New(vs)
