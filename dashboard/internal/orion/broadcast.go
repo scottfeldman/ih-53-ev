@@ -212,7 +212,6 @@ func (d *Decoder) Apply(vs *state.VehicleState, f canbus.Frame) bool {
 			o.FaultsSeenAt = now
 		}
 		o.SeenAt = now
-		o.BroadcastAt = now
 	})
 	return true
 }
@@ -239,13 +238,11 @@ func (d *Decoder) applyCellBroadcast(vs *state.VehicleState, f canbus.Frame) boo
 		ensureCells(o, n, d.cell.Modules, d.cell.Taps)
 		o.Cells[idx] = cell
 		o.Cells[idx].SeenAt = now
-		o.CellsSeenAt = now
 		recomputeCellSummary(o)
 		// Cell traffic also proves BMS is alive even if custom msgs lag.
 		if o.SeenAt.IsZero() || now.After(o.SeenAt) {
 			o.SeenAt = now
 		}
-		o.BroadcastAt = now
 	})
 	return true
 }

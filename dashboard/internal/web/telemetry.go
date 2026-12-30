@@ -127,7 +127,15 @@ func (b *patchBuilder) setFault(v string) {
 	}
 }
 
-func applyTopbar(b *patchBuilder, s state.Snapshot) {
+// Shared view models computed once and used by both initial SSR (ui.go) and
+// live JSON-diff SSE patches (below) so initial HTML and live updates cannot drift.
+
+type topbarView struct {
+	pillText, pillCls      string
+	bms, chg, x1, gpsCls   string
+}
+
+func computeTopbar(s state.Snapshot) topbarView {
 	pillText, pillCls := "READY", "status-pill ok"
 	switch {
 	case s.AnyFault():
@@ -137,12 +145,24 @@ func applyTopbar(b *patchBuilder, s state.Snapshot) {
 	case s.IsCharging():
 		pillText, pillCls = "CHARGING", "status-pill charge"
 	}
-	b.setT("top.pill", pillText)
-	b.setC("top.pill", pillCls)
-	b.setC("top.bms", dotClass(!s.Orion.Stale(), false))
-	b.setC("top.chg", dotClass(!s.Charger.Stale(), true))
-	b.setC("top.x1", dotClass(!s.Hyper.Stale(), true))
-	b.setC("top.gps", dotClass(!s.GPS.Stale(), true))
+	return topbarView{
+		pillText: pillText,
+		pillCls:  pillCls,
+		bms:      dotClass(!s.Orion.Stale(), false),
+		chg:      dotClass(!s.Charger.Stale(), true),
+		x1:       dotClass(!s.Hyper.Stale(), true),
+		gpsCls:   dotClass(!s.GPS.Stale(), true),
+	}
+}
+
+func applyTopbar(b *patchBuilder, s state.Snapshot) {
+	v := computeTopbar(s)
+	b.setT("top.pill", v.pillText)
+	b.setC("top.pill", v.pillCls)
+	b.setC("top.bms", v.bms)
+	b.setC("top.chg", v.chg)
+	b.setC("top.x1", v.x1)
+	b.setC("top.gps", v.gpsCls)
 }
 
 func applyFaults(b *patchBuilder, s state.Snapshot) {
@@ -167,7 +187,13 @@ func applyPowerRail(b *patchBuilder, s state.Snapshot) {
 	b.setT("rail.amp", v.ampText)
 }
 
-func applyDrive(b *patchBuilder, s state.Snapshot) {
+type driveView struct {
+	speedText, speedCls string
+	srcBadge, srcCls    string
+	limStr, tempStr     string
+}
+
+func computeDrive(s state.Snapshot) driveView {
 	mph, src, ok := s.Speed()
 	speedText := "—"
 	speedCls := "speed-val nodata"
@@ -175,6 +201,7 @@ func applyDrive(b *patchBuilder, s state.Snapshot) {
 		speedText = fmt.Sprintf("%.0f", math.Round(mph))
 		speedCls = "speed-val"
 	}
+	// A GPS fix needs no badge. Otherwise say why GPS speed is unavailable.
 	srcBadge, srcCls := "", ""
 	if src != "GPS" {
 		srcCls = "src-pill"
@@ -192,13 +219,25 @@ func applyDrive(b *patchBuilder, s state.Snapshot) {
 		tempStr = fmt.Sprintf("%.0f °C", s.Orion.AvgTempC)
 		limStr = fmt.Sprintf("%.0f / %.0f A", s.Orion.DCL, s.Orion.CCL)
 	}
-	b.setT("drv.src", srcBadge)
-	b.setC("drv.src", srcCls)
-	b.setH("drv.src", srcBadge == "")
-	b.setT("drv.mph", speedText)
-	b.setC("drv.mph", speedCls)
-	b.setT("drv.lim", limStr)
-	b.setT("drv.temp", tempStr)
+	return driveView{
+		speedText: speedText,
+		speedCls:  speedCls,
+		srcBadge:  srcBadge,
+		srcCls:    srcCls,
+		limStr:    limStr,
+		tempStr:   tempStr,
+	}
+}
+
+func applyDrive(b *patchBuilder, s state.Snapshot) {
+	v := computeDrive(s)
+	b.setT("drv.src", v.srcBadge)
+	b.setC("drv.src", v.srcCls)
+	b.setH("drv.src", v.srcBadge == "")
+	b.setT("drv.mph", v.speedText)
+	b.setC("drv.mph", v.speedCls)
+	b.setT("drv.lim", v.limStr)
+	b.setT("drv.temp", v.tempStr)
 
 	r := computeRPMGauge(s)
 	b.setA("rpm.arc", "d", r.arcD)
@@ -212,36 +251,44 @@ func applyDrive(b *patchBuilder, s state.Snapshot) {
 	b.setT("rpm.thrlbl", r.thrLabel)
 }
 
-func applySOC(b *patchBuilder, s state.Snapshot) {
-	stale := s.Orion.PackStale()
-	socText := "—"
-	if !stale {
-		pct := s.Orion.SOCPct
-		if pct < 0 {
-			pct = 0
-		}
-		if pct > 100 {
-			pct = 100
-		}
-		socText = fmt.Sprintf("%.0f%%", pct)
-	}
-	vStr, aStr, kwStr := "—", "—", "—"
-	if !stale {
-		packA := displayPackA(s.Orion.PackA)
-		vStr = fmt.Sprintf("%.1f V", s.Orion.PackV)
-		aStr = fmt.Sprintf("%.1f A", packA)
-		kw := s.Orion.PackV * packA / 1000.0
-		if math.Abs(kw) < 0.05 {
-			kw = 0
-		}
-		kwStr = fmt.Sprintf("%.1f kW", kw)
-	}
-	b.setT("soc.pct", socText)
-	b.setT("soc.v", vStr)
-	b.setT("soc.a", aStr)
-	b.setT("soc.kw", kwStr)
+type socView struct {
+	socText, vStr, aStr, kwStr string
+	stale                      bool
+}
 
-	bat := computeSOCBattery(s.Orion.SOCPct, s.IsCharging(), stale)
+func computeSOC(s state.Snapshot) socView {
+	stale := s.Orion.PackStale()
+	if stale {
+		return socView{socText: "—", vStr: "—", aStr: "—", kwStr: "—", stale: true}
+	}
+	pct := s.Orion.SOCPct
+	if pct < 0 {
+		pct = 0
+	}
+	if pct > 100 {
+		pct = 100
+	}
+	packA := displayPackA(s.Orion.PackA)
+	kw := s.Orion.PackV * packA / 1000.0
+	if math.Abs(kw) < 0.05 {
+		kw = 0
+	}
+	return socView{
+		socText: fmt.Sprintf("%.0f%%", pct),
+		vStr:    fmt.Sprintf("%.1f V", s.Orion.PackV),
+		aStr:    fmt.Sprintf("%.1f A", packA),
+		kwStr:   fmt.Sprintf("%.1f kW", kw),
+	}
+}
+
+func applySOC(b *patchBuilder, s state.Snapshot) {
+	v := computeSOC(s)
+	b.setT("soc.pct", v.socText)
+	b.setT("soc.v", v.vStr)
+	b.setT("soc.a", v.aStr)
+	b.setT("soc.kw", v.kwStr)
+
+	bat := computeSOCBattery(s.Orion.SOCPct, s.IsCharging(), v.stale)
 	b.setA("soc.fill", "width", bat.fillW)
 	b.setA("soc.fill", "fill", bat.fillColor)
 	b.setA("soc.fill", "visibility", bat.fillVis)
@@ -250,15 +297,21 @@ func applySOC(b *patchBuilder, s state.Snapshot) {
 
 func applyEnergy(b *patchBuilder, s state.Snapshot) {
 	v := diagnoseEnergy(s)
-	cls := energyStateClasses(v)
-	b.setC("eng.card", "card energy-card "+cls)
-	b.setC("eng.state", "energy-state "+cls)
+	b.setC("eng.card", "card energy-card "+energyStateClasses(v))
 	b.setT("eng.meta", v.Meta)
 	b.setT("eng.badge", v.Badge)
 	b.setC("eng.badge", "badge "+v.Tone)
 }
 
-func applyMotor(b *patchBuilder, s state.Snapshot) {
+type motorView struct {
+	badge, badgeCls              string
+	meta, metaCls                string
+	metaHidden                   bool
+	invT, motT, busV, busA, keyV string
+	faultStr, faultCls, flags    string
+}
+
+func computeMotor(s state.Snapshot) motorView {
 	st := s.Hyper.Stale()
 	badge, tone := "ONLINE", "ok"
 	if st {
@@ -266,37 +319,58 @@ func applyMotor(b *patchBuilder, s state.Snapshot) {
 	} else if s.Hyper.HasFault() {
 		badge, tone = fmt.Sprintf("FAULT %d", s.Hyper.FaultCode), "fault"
 	}
-	b.setT("mot.badge", badge)
-	b.setC("mot.badge", "badge tone-"+tone)
-	if st {
-		b.setT("mot.meta", "")
-		b.setC("mot.meta", "")
-		b.setH("mot.meta", true)
-	} else {
-		b.setT("mot.meta", fmt.Sprintf("Inv %.0f°C · Mot %.0f°C", s.Hyper.InverterTempC, s.Hyper.MotorTempC))
-		b.setC("mot.meta", "sum-meta tnum")
-		b.setH("mot.meta", false)
+	v := motorView{
+		badge:      badge,
+		badgeCls:   "badge tone-" + tone,
+		metaHidden: st,
+		invT:       fmtUnit(s.Hyper.InverterTempC, "°C", 0, st),
+		motT:       fmtUnit(s.Hyper.MotorTempC, "°C", 0, st),
+		busV:       fmtUnit(s.Hyper.DCBusV, "V", 1, st),
+		busA:       fmtUnit(s.Hyper.DCBusA, "A", 1, st),
+		keyV:       fmtUnit(s.Hyper.KeySwitchV, "V", 2, st),
+		faultStr:   "None",
+		faultCls:   "kv-v tnum",
+		flags:      fmtHex16(s.Hyper.SystemFlags, st),
 	}
-
-	faultStr := "None"
-	faultCls := "kv-v tnum"
+	if !st {
+		v.meta = fmt.Sprintf("Inv %.0f°C · Mot %.0f°C", s.Hyper.InverterTempC, s.Hyper.MotorTempC)
+		v.metaCls = "sum-meta tnum"
+	}
 	if st {
-		faultStr = "NO DATA"
+		v.faultStr = "NO DATA"
 	} else if s.Hyper.HasFault() {
-		faultStr = fmt.Sprintf("Code %d · Lvl %d", s.Hyper.FaultCode, s.Hyper.FaultLevel)
-		faultCls = "kv-v tnum val-fault"
+		v.faultStr = fmt.Sprintf("Code %d · Lvl %d", s.Hyper.FaultCode, s.Hyper.FaultLevel)
+		v.faultCls = "kv-v tnum val-fault"
 	}
-	b.setT("mot.invt", fmtUnit(s.Hyper.InverterTempC, "°C", 0, st))
-	b.setT("mot.mott", fmtUnit(s.Hyper.MotorTempC, "°C", 0, st))
-	b.setT("mot.busv", fmtUnit(s.Hyper.DCBusV, "V", 1, st))
-	b.setT("mot.busa", fmtUnit(s.Hyper.DCBusA, "A", 1, st))
-	b.setT("mot.keyv", fmtUnit(s.Hyper.KeySwitchV, "V", 2, st))
-	b.setT("mot.fault", faultStr)
-	b.setC("mot.fault", faultCls)
-	b.setT("mot.flags", fmtHex16(s.Hyper.SystemFlags, st))
+	return v
 }
 
-func applyBMS(b *patchBuilder, s state.Snapshot) {
+func applyMotor(b *patchBuilder, s state.Snapshot) {
+	v := computeMotor(s)
+	b.setT("mot.badge", v.badge)
+	b.setC("mot.badge", v.badgeCls)
+	b.setT("mot.meta", v.meta)
+	b.setC("mot.meta", v.metaCls)
+	b.setH("mot.meta", v.metaHidden)
+	b.setT("mot.invt", v.invT)
+	b.setT("mot.mott", v.motT)
+	b.setT("mot.busv", v.busV)
+	b.setT("mot.busa", v.busA)
+	b.setT("mot.keyv", v.keyV)
+	b.setT("mot.fault", v.faultStr)
+	b.setC("mot.fault", v.faultCls)
+	b.setT("mot.flags", v.flags)
+}
+
+type bmsView struct {
+	badge, badgeCls      string
+	meta                 string
+	pillsHidden          bool
+	aon, rdy, chg, mode  bool
+	supV, supCls         string
+}
+
+func computeBMS(s state.Snapshot) bmsView {
 	o := s.Orion
 	badge, tone := "OK", "ok"
 	meta := "—"
@@ -309,64 +383,107 @@ func applyBMS(b *patchBuilder, s state.Snapshot) {
 		}
 	}
 	pst := o.PackStale()
-	b.setT("bms.badge", badge)
-	b.setC("bms.badge", "badge tone-"+tone)
-	b.setT("bms.v", meta)
-	b.setH("bms.pills", pst)
-	aon := relayPillClass(!pst && o.AlwaysOn())
-	rdy := relayPillClass(!pst && o.IsReadyInput())
-	chg := relayPillClass(!pst && o.IsChargingInput())
+	supCls := "kv-v tnum"
+	if !o.Stale() && o.SupplyV > 0 && o.SupplyV < 11.5 {
+		supCls = "kv-v tnum val-warn"
+	}
+	return bmsView{
+		badge:       badge,
+		badgeCls:    "badge tone-" + tone,
+		meta:        meta,
+		pillsHidden: pst,
+		aon:         !pst && o.AlwaysOn(),
+		rdy:         !pst && o.IsReadyInput(),
+		chg:         !pst && o.IsChargingInput(),
+		mode:        !pst && o.ChargeMode(),
+		supV:        fmtUnit(o.SupplyV, "V", 1, o.Stale()),
+		supCls:      supCls,
+	}
+}
+
+func applyBMS(b *patchBuilder, s state.Snapshot) {
+	v := computeBMS(s)
+	b.setT("bms.badge", v.badge)
+	b.setC("bms.badge", v.badgeCls)
+	b.setT("bms.v", v.meta)
+	b.setH("bms.pills", v.pillsHidden)
+	aon := relayPillClass(v.aon)
+	rdy := relayPillClass(v.rdy)
+	chg := relayPillClass(v.chg)
 	b.setC("bms.s.aon", aon)
 	b.setC("bms.s.rdy", rdy)
 	b.setC("bms.s.chg", chg)
 	b.setC("bms.d.aon", aon)
 	b.setC("bms.d.rdy", rdy)
 	b.setC("bms.d.chg", chg)
-	b.setC("bms.d.mode", relayPillClass(!pst && o.ChargeMode()))
-	supCls := "kv-v tnum"
-	if !o.Stale() && o.SupplyV > 0 && o.SupplyV < 11.5 {
-		supCls = "kv-v tnum val-warn"
-	}
-	b.setT("bms.d.v", fmtUnit(o.SupplyV, "V", 1, o.Stale()))
-	b.setC("bms.d.v", supCls)
+	b.setC("bms.d.mode", relayPillClass(v.mode))
+	b.setT("bms.d.v", v.supV)
+	b.setC("bms.d.v", v.supCls)
 }
 
-func applyRelays(b *patchBuilder, s state.Snapshot) {
+type relaysView struct {
+	badge, badgeCls      string
+	pillsHidden          bool
+	dis, chg, safe       bool
+	k1, k2, k3, k4       bool
+}
+
+func computeRelays(s state.Snapshot) relaysView {
 	o := s.Orion
 	badge, tone := "OK", "ok"
 	if o.Stale() {
 		badge, tone = "NO DATA", "warn"
 	}
 	pst := o.PackStale()
-	b.setT("rel.badge", badge)
-	b.setC("rel.badge", "badge tone-"+tone)
-	b.setH("rel.pills", pst)
-	dis := relayPillClass(!pst && o.DischargeRelay())
-	chg := relayPillClass(!pst && o.ChargeRelay())
-	safe := relayPillClass(!pst && o.ChargerSafety())
+	return relaysView{
+		badge:       badge,
+		badgeCls:    "badge tone-" + tone,
+		pillsHidden: pst,
+		dis:         !pst && o.DischargeRelay(),
+		chg:         !pst && o.ChargeRelay(),
+		safe:        !pst && o.ChargerSafety(),
+		k1:          !pst && o.T92Closed(),
+		k2:          !pst && o.K2Closed(),
+		k3:          !pst && o.K3Closed(),
+		k4:          !pst && o.K4Closed(),
+	}
+}
+
+func applyRelays(b *patchBuilder, s state.Snapshot) {
+	v := computeRelays(s)
+	b.setT("rel.badge", v.badge)
+	b.setC("rel.badge", v.badgeCls)
+	b.setH("rel.pills", v.pillsHidden)
+	dis := relayPillClass(v.dis)
+	chg := relayPillClass(v.chg)
+	safe := relayPillClass(v.safe)
 	b.setC("rel.s.dis", dis)
 	b.setC("rel.s.chg", chg)
 	b.setC("rel.s.safe", safe)
 	b.setC("rel.d.dis", dis)
 	b.setC("rel.d.chg", chg)
 	b.setC("rel.d.safe", safe)
-	b.setC("rel.d.k1", relayPillClass(!pst && o.T92Closed()))
-	b.setC("rel.d.k2", relayPillClass(!pst && o.K2Closed()))
-	b.setC("rel.d.k3", relayPillClass(!pst && o.K3Closed()))
-	b.setC("rel.d.k4", relayPillClass(!pst && o.K4Closed()))
+	b.setC("rel.d.k1", relayPillClass(v.k1))
+	b.setC("rel.d.k2", relayPillClass(v.k2))
+	b.setC("rel.d.k3", relayPillClass(v.k3))
+	b.setC("rel.d.k4", relayPillClass(v.k4))
+}
+
+func computeChargeMeta(s state.Snapshot, d j1772Diag) string {
+	if !s.Charger.Stale() {
+		return fmt.Sprintf("TSM %.1f V · %.1f A", s.Charger.OutputV, s.Charger.OutputA)
+	}
+	if d.Has0x6B4 && s.Orion.J1772ACLimitA > 0 {
+		return fmt.Sprintf("EVSE %.0f A", s.Orion.J1772ACLimitA)
+	}
+	return "TSM2500 offline"
 }
 
 func applyCharge(b *patchBuilder, s state.Snapshot) {
 	d := diagnoseJ1772(s)
-	extra := "TSM2500 offline"
-	if !s.Charger.Stale() {
-		extra = fmt.Sprintf("TSM %.1f V · %.1f A", s.Charger.OutputV, s.Charger.OutputA)
-	} else if d.Has0x6B4 && s.Orion.J1772ACLimitA > 0 {
-		extra = fmt.Sprintf("EVSE %.0f A", s.Orion.J1772ACLimitA)
-	}
 	b.setT("chg.badge", d.Badge)
 	b.setC("chg.badge", "badge tone-"+string(d.BadgeTone))
-	b.setT("chg.meta", extra)
+	b.setT("chg.meta", computeChargeMeta(s, d))
 
 	for i := 0; i < 5; i++ {
 		b.setC(fmt.Sprintf("j.s%d", i), j1772StepClass(d.PlugState, i))
@@ -387,7 +504,23 @@ func applyCharge(b *patchBuilder, s state.Snapshot) {
 	b.setC("j.call", "j1772-callout tone-"+string(d.CalloutTone))
 }
 
-func applyCells(b *patchBuilder, s state.Snapshot) {
+type cellTileView struct {
+	idx   int
+	label string
+	cls   string
+}
+
+type cellsView struct {
+	summary   string
+	balCount  int
+	modules   int
+	taps      int
+	cellCount int
+	tiles     []cellTileView
+	modDeltas []string
+}
+
+func computeCells(s state.Snapshot) cellsView {
 	summary := "NO DATA"
 	balCount := 0
 	for _, c := range s.Orion.Cells {
@@ -399,33 +532,26 @@ func applyCells(b *patchBuilder, s state.Snapshot) {
 		summary = fmt.Sprintf("min %.3f V · max %.3f V · Δ %.0f mV",
 			s.Orion.CellMinV, s.Orion.CellMaxV, s.Orion.CellDeltaV*1000)
 	}
-	b.setT("cells.sum", summary)
-	if balCount > 0 {
-		b.setT("cells.bal", fmt.Sprintf("BAL %d", balCount))
-		b.setH("cells.bal", false)
-	} else {
-		b.setT("cells.bal", "")
-		b.setH("cells.bal", true)
-	}
-
-	prevN := b.prev.cellCount
-	curN := len(s.Orion.Cells)
-	b.prev.cellCount = curN
-	if b.emit && prevN != curN {
-		b.patch.ReloadCells = true
-	}
-	if curN == 0 {
-		return
-	}
-
-	modules := s.Orion.CellModules
-	taps := s.Orion.CellTaps
+	modules, taps := s.Orion.CellModules, s.Orion.CellTaps
 	if modules == 0 {
 		modules = 5
 	}
 	if taps == 0 {
 		taps = 6
 	}
+	v := cellsView{
+		summary:   summary,
+		balCount:  balCount,
+		modules:   modules,
+		taps:      taps,
+		cellCount: len(s.Orion.Cells),
+	}
+	if v.cellCount == 0 {
+		return v
+	}
+
+	v.tiles = make([]cellTileView, 0, modules*taps)
+	v.modDeltas = make([]string, modules)
 	packMin, packMax := s.Orion.CellMinV, s.Orion.CellMaxV
 	markLow := packMin > 0 && (packMax-packMin)*1000 > 10
 	for m := 0; m < modules; m++ {
@@ -435,7 +561,7 @@ func applyCells(b *patchBuilder, s state.Snapshot) {
 			idx := m*taps + t
 			cls := "cell"
 			label := "—"
-			if idx < curN {
+			if idx < v.cellCount {
 				cell := s.Orion.Cells[idx]
 				if cell.Fresh(state.CellStale) && cell.VoltageV >= 0.5 {
 					label = fmt.Sprintf("%.3f", cell.VoltageV)
@@ -458,19 +584,46 @@ func applyCells(b *patchBuilder, s state.Snapshot) {
 			} else {
 				cls += " stale"
 			}
-			key := fmt.Sprintf("cell.%d", idx)
-			b.setT(key, label)
-			b.setC(key, cls)
+			v.tiles = append(v.tiles, cellTileView{idx: idx, label: label, cls: cls})
 		}
 		if modHave {
-			b.setT(fmt.Sprintf("mod.%d", m), fmt.Sprintf("Δ%.0f", (modMax-modMin)*1000))
-		} else {
-			b.setT(fmt.Sprintf("mod.%d", m), "")
+			v.modDeltas[m] = fmt.Sprintf("Δ%.0f", (modMax-modMin)*1000)
 		}
+	}
+	return v
+}
+
+func applyCells(b *patchBuilder, s state.Snapshot) {
+	v := computeCells(s)
+	b.setT("cells.sum", v.summary)
+	if v.balCount > 0 {
+		b.setT("cells.bal", fmt.Sprintf("BAL %d", v.balCount))
+		b.setH("cells.bal", false)
+	} else {
+		b.setT("cells.bal", "")
+		b.setH("cells.bal", true)
+	}
+
+	prevN := b.prev.cellCount
+	b.prev.cellCount = v.cellCount
+	if b.emit && prevN != v.cellCount {
+		b.patch.ReloadCells = true
+	}
+	for _, tile := range v.tiles {
+		key := fmt.Sprintf("cell.%d", tile.idx)
+		b.setT(key, tile.label)
+		b.setC(key, tile.cls)
+	}
+	for m, delta := range v.modDeltas {
+		b.setT(fmt.Sprintf("mod.%d", m), delta)
 	}
 }
 
-func applyPack(b *patchBuilder, s state.Snapshot) {
+type packView struct {
+	meta, ah, dod, soh, cyc, openV, sumV, res string
+}
+
+func computePack(s state.Snapshot) packView {
 	o := s.Orion
 	st := o.Stale()
 	meta := "NO DATA"
@@ -478,12 +631,26 @@ func applyPack(b *patchBuilder, s state.Snapshot) {
 		meta = fmt.Sprintf("%.1f Ah · SOH %.0f%% · T %.0f…%.0f °C",
 			o.PackAh, o.SOHPct, o.LowTempC, o.HighTempC)
 	}
-	b.setT("pack.meta", meta)
-	b.setT("pack.ah", fmtUnit(o.PackAh, "Ah", 1, st))
-	b.setT("pack.dod", fmtUnit(o.DODPct, "%", 1, st))
-	b.setT("pack.soh", fmtUnit(o.SOHPct, "%", 0, st))
-	b.setT("pack.cyc", fmtUnit(o.PackCycles, "", 0, st))
-	b.setT("pack.openv", fmtUnit(o.PackOpenV, "V", 1, st))
-	b.setT("pack.sumv", fmtUnit(o.PackSummedV, "V", 1, st))
-	b.setT("pack.res", fmtUnit(o.PackResOhm*1000, "mΩ", 1, st))
+	return packView{
+		meta:  meta,
+		ah:    fmtUnit(o.PackAh, "Ah", 1, st),
+		dod:   fmtUnit(o.DODPct, "%", 1, st),
+		soh:   fmtUnit(o.SOHPct, "%", 0, st),
+		cyc:   fmtUnit(o.PackCycles, "", 0, st),
+		openV: fmtUnit(o.PackOpenV, "V", 1, st),
+		sumV:  fmtUnit(o.PackSummedV, "V", 1, st),
+		res:   fmtUnit(o.PackResOhm*1000, "mΩ", 1, st),
+	}
+}
+
+func applyPack(b *patchBuilder, s state.Snapshot) {
+	v := computePack(s)
+	b.setT("pack.meta", v.meta)
+	b.setT("pack.ah", v.ah)
+	b.setT("pack.dod", v.dod)
+	b.setT("pack.soh", v.soh)
+	b.setT("pack.cyc", v.cyc)
+	b.setT("pack.openv", v.openV)
+	b.setT("pack.sumv", v.sumV)
+	b.setT("pack.res", v.res)
 }

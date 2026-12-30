@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 )
 
@@ -70,7 +71,7 @@ func (m *Message) Normalize(defaultEndian string, known []string) error {
 		if f.Fault != "" && f.Bit == nil {
 			return fmt.Errorf("message 0x%X: %s: fault needs bit", m.ID, f.Name)
 		}
-		if f.Fault == "" && !contains(known, f.Name) {
+		if f.Fault == "" && !slices.Contains(known, f.Name) {
 			return fmt.Errorf("message 0x%X: unknown field %q", m.ID, f.Name)
 		}
 		if seen[f.Name] {
@@ -290,13 +291,4 @@ func (m *Message) Describe(data []byte) string {
 		}
 	}
 	return strings.TrimRight(out.String(), " ")
-}
-
-func contains(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }

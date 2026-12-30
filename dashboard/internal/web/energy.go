@@ -53,7 +53,7 @@ func diagnoseEnergy(s state.Snapshot) energyView {
 	switch {
 	case packStale:
 		mode = energyIdle
-	case plugged || (!c.Stale() && c.Charging):
+	case plugged:
 		mode = energyCharge
 	case o.PackA < -0.5 && motorSpin:
 		mode = energyRegen
@@ -117,24 +117,8 @@ func energyStateClasses(v energyView) string {
 }
 
 // EnergyCard renders the overhead vehicle energy-flow monitor.
-func EnergyCard(s state.Snapshot) Node {
+func EnergyCard(v energyView) Node {
 	return Div(Class("energy-inner"),
-		EnergyState(s),
-		EnergyDiagramSVG(),
-	)
-}
-
-// EnergyState renders the mode/label strip inside EnergyCard.
-func EnergyState(s state.Snapshot) Node {
-	return renderEnergyState(diagnoseEnergy(s))
-}
-
-func renderEnergyState(v energyView) Node {
-	cls := "energy-state " + energyStateClasses(v)
-	return Div(
-		ID("energy-state"),
-		Class(cls),
-		Attr("data-c", "eng.state"),
 		Div(Class("energy-head"),
 			Span(Class("card-label"), Text("ENERGY FLOW")),
 			Div(Class("energy-head-r"),
@@ -142,6 +126,7 @@ func renderEnergyState(v energyView) Node {
 				Span(Class("badge "+v.Tone), Attr("data-t", "eng.badge"), Attr("data-c", "eng.badge"), Text(v.Badge)),
 			),
 		),
+		EnergyDiagramSVG(),
 	)
 }
 

@@ -98,32 +98,7 @@ func (s *Server) handleEventsTelemetry(c *fiber.Ctx) error {
 			stopTimer(flushT)
 		}()
 
-		armStale := func(next time.Time) {
-			if next.IsZero() {
-				stopTimer(staleT)
-				staleT = nil
-				return
-			}
-			wait := time.Until(next) + staleSlack
-			if wait < staleSlack {
-				wait = staleSlack
-			}
-			staleT = resetTimer(staleT, wait)
-		}
-		armStale(nextStale)
-
-		armFlush := func(next time.Time) {
-			if next.IsZero() {
-				stopTimer(flushT)
-				flushT = nil
-				return
-			}
-			wait := time.Until(next)
-			if wait < time.Millisecond {
-				wait = time.Millisecond
-			}
-			flushT = resetTimer(flushT, wait)
-		}
+		staleT = armDeadline(staleT, nextStale, staleSlack)
 
 		flushDirty := func(now time.Time, snap state.Snapshot) (time.Time, error) {
 			var nextFlush time.Time
@@ -170,13 +145,6 @@ func (s *Server) handleEventsTelemetry(c *fiber.Ctx) error {
 		}
 
 		for {
-			var staleCh, flushCh <-chan time.Time
-			if staleT != nil {
-				staleCh = staleT.C
-			}
-			if flushT != nil {
-				flushCh = flushT.C
-			}
 			select {
 			case <-s.done:
 				return
@@ -192,10 +160,10 @@ func (s *Server) handleEventsTelemetry(c *fiber.Ctx) error {
 				if err != nil {
 					return
 				}
-				armFlush(nextFlush)
+				flushT = armDeadline(flushT, nextFlush, time.Millisecond)
 				lastStale, nextStale = staleState(snap, now, want, -1)
-				armStale(nextStale)
-			case <-flushCh:
+				staleT = armDeadline(staleT, nextStale, staleSlack)
+			case <-timerC(flushT):
 				flushT = nil
 				now := time.Now()
 				snap := s.State.Snapshot()
@@ -203,8 +171,8 @@ func (s *Server) handleEventsTelemetry(c *fiber.Ctx) error {
 				if err != nil {
 					return
 				}
-				armFlush(nextFlush)
-			case <-staleCh:
+				flushT = armDeadline(flushT, nextFlush, time.Millisecond)
+			case <-timerC(staleT):
 				staleT = nil
 				now := time.Now()
 				snap := s.State.Snapshot()
@@ -216,14 +184,11 @@ func (s *Server) handleEventsTelemetry(c *fiber.Ctx) error {
 					if err != nil {
 						return
 					}
-					armFlush(nextFlush)
+					flushT = armDeadline(flushT, nextFlush, time.Millisecond)
 				}
-				armStale(newNext)
+				staleT = armDeadline(staleT, newNext, staleSlack)
 			case <-keepalive.C:
-				if _, err := w.WriteString(": keepalive\n\n"); err != nil {
-					return
-				}
-				if err := w.Flush(); err != nil {
+				if !writeKeepalive(w) {
 					return
 				}
 			}
@@ -272,19 +237,7 @@ func (s *Server) handleEventsCell(c *fiber.Ctx) error {
 			stopTimer(flushT)
 		}()
 
-		armStale := func(next time.Time) {
-			if next.IsZero() {
-				stopTimer(staleT)
-				staleT = nil
-				return
-			}
-			wait := time.Until(next) + staleSlack
-			if wait < staleSlack {
-				wait = staleSlack
-			}
-			staleT = resetTimer(staleT, wait)
-		}
-		armStale(nextStale)
+		staleT = armDeadline(staleT, nextStale, staleSlack)
 
 		dirty := false
 		push := func(now time.Time, snap state.Snapshot) bool {
@@ -310,13 +263,6 @@ func (s *Server) handleEventsCell(c *fiber.Ctx) error {
 		}
 
 		for {
-			var staleCh, flushCh <-chan time.Time
-			if staleT != nil {
-				staleCh = staleT.C
-			}
-			if flushT != nil {
-				flushCh = flushT.C
-			}
 			select {
 			case <-s.done:
 				return
@@ -331,15 +277,15 @@ func (s *Server) handleEventsCell(c *fiber.Ctx) error {
 					return
 				}
 				lastStale, nextStale = staleState(snap, now, state.ChangeCells, idx)
-				armStale(nextStale)
-			case <-flushCh:
+				staleT = armDeadline(staleT, nextStale, staleSlack)
+			case <-timerC(flushT):
 				flushT = nil
 				if dirty {
 					if !push(time.Now(), s.State.Snapshot()) {
 						return
 					}
 				}
-			case <-staleCh:
+			case <-timerC(staleT):
 				staleT = nil
 				now := time.Now()
 				snap := s.State.Snapshot()
@@ -351,12 +297,9 @@ func (s *Server) handleEventsCell(c *fiber.Ctx) error {
 						return
 					}
 				}
-				armStale(newNext)
+				staleT = armDeadline(staleT, newNext, staleSlack)
 			case <-keepalive.C:
-				if _, err := w.WriteString(": keepalive\n\n"); err != nil {
-					return
-				}
-				if err := w.Flush(); err != nil {
+				if !writeKeepalive(w) {
 					return
 				}
 			}
@@ -472,13 +415,6 @@ func (s *Server) handleEventsCAN(c *fiber.Ctx) error {
 		}
 
 		for {
-			var flushCh, decayCh <-chan time.Time
-			if flushT != nil {
-				flushCh = flushT.C
-			}
-			if decayT != nil {
-				decayCh = decayT.C
-			}
 			select {
 			case <-s.done:
 				return
@@ -490,24 +426,21 @@ func (s *Server) handleEventsCAN(c *fiber.Ctx) error {
 				if !push(time.Now()) {
 					return
 				}
-			case <-flushCh:
+			case <-timerC(flushT):
 				flushT = nil
 				if dirty {
 					if !push(time.Now()) {
 						return
 					}
 				}
-			case <-decayCh:
+			case <-timerC(decayT):
 				decayT = nil
 				dirty = true
 				if !push(time.Now()) {
 					return
 				}
 			case <-keepalive.C:
-				if _, err := w.WriteString(": keepalive\n\n"); err != nil {
-					return
-				}
-				if err := w.Flush(); err != nil {
+				if !writeKeepalive(w) {
 					return
 				}
 			}
@@ -629,6 +562,35 @@ func staleDiffKinds(prev, cur [2]uint64) state.ChangeKind {
 		kind |= state.ChangeCells
 	}
 	return kind
+}
+
+func writeKeepalive(w *bufio.Writer) bool {
+	if _, err := w.WriteString(": keepalive\n\n"); err != nil {
+		return false
+	}
+	return w.Flush() == nil
+}
+
+func timerC(t *time.Timer) <-chan time.Time {
+	if t == nil {
+		return nil
+	}
+	return t.C
+}
+
+func armDeadline(t *time.Timer, next time.Time, minWait time.Duration) *time.Timer {
+	if next.IsZero() {
+		stopTimer(t)
+		return nil
+	}
+	wait := time.Until(next)
+	if minWait == staleSlack {
+		wait += staleSlack
+	}
+	if wait < minWait {
+		wait = minWait
+	}
+	return resetTimer(t, wait)
 }
 
 func stopTimer(t *time.Timer) {

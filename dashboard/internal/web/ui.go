@@ -2,7 +2,6 @@ package web
 
 import (
 	"fmt"
-	"math"
 
 	. "github.com/maragudk/gomponents"
 	. "github.com/maragudk/gomponents/html"
@@ -40,33 +39,21 @@ func NavTabs(active string, oob bool) Node {
 	return Div(attrs...)
 }
 
-// TopbarStatus renders the live status pill, bus dots, and 12V low warning in the top bar.
+// TopbarStatus renders the live status pill and bus dots in the top bar.
 func TopbarStatus(s state.Snapshot) Node {
-	pillText, pillCls := "READY", "status-pill ok"
-	switch {
-	case s.AnyFault():
-		pillText, pillCls = "FAULT", "status-pill fault"
-	case s.Orion.Stale():
-		pillText, pillCls = "BMS NO DATA", "status-pill warn"
-	case s.IsCharging():
-		pillText, pillCls = "CHARGING", "status-pill charge"
-	}
-
-	dot := func(name, key string, ok bool, warnOnly bool) Node {
-		cls := dotClass(ok, warnOnly)
+	v := computeTopbar(s)
+	dot := func(name, key, cls string) Node {
 		return Span(Class("bus-chip"), Span(Attr("data-c", key), Class(cls)), Text(name))
 	}
-
-	parts := []Node{
-		Span(Class(pillCls), Attr("data-t", "top.pill"), Attr("data-c", "top.pill"), Text(pillText)),
+	return Div(Class("top-status"),
+		Span(Class(v.pillCls), Attr("data-t", "top.pill"), Attr("data-c", "top.pill"), Text(v.pillText)),
 		Div(Class("bus-dots"),
-			dot("BMS", "top.bms", !s.Orion.Stale(), false),
-			dot("TSM2500", "top.chg", !s.Charger.Stale(), true),
-			dot("X1", "top.x1", !s.Hyper.Stale(), true),
-			dot("GPS", "top.gps", !s.GPS.Stale(), true),
+			dot("BMS", "top.bms", v.bms),
+			dot("TSM2500", "top.chg", v.chg),
+			dot("X1", "top.x1", v.x1),
+			dot("GPS", "top.gps", v.gpsCls),
 		),
-	}
-	return Div(Class("top-status"), Group(parts))
+	)
 }
 
 func dotClass(ok, warnOnly bool) string {
@@ -81,7 +68,7 @@ func dotClass(ok, warnOnly bool) string {
 
 // DashView renders the fullscreen 1920x1200 Tesla-inspired main driving + diagnosis cockpit.
 func DashView(s state.Snapshot) Node {
-	engCardCls := "card energy-card " + energyStateClasses(diagnoseEnergy(s))
+	eng := diagnoseEnergy(s)
 	return Div(Class("cockpit"),
 		Attr("data-live-view", "dash"),
 		Attr("data-live-seq", fmt.Sprintf("%d", s.Seq)),
@@ -98,9 +85,9 @@ func DashView(s state.Snapshot) Node {
 			Div(ID("soc-card"), Class("card soc-card"),
 				SOCStrip(s),
 			),
-			Div(ID("energy-card"), Class(engCardCls),
+			Div(ID("energy-card"), Class("card energy-card "+energyStateClasses(eng)),
 				Attr("data-c", "eng.card"),
-				EnergyCard(s),
+				EnergyCard(eng),
 			),
 			Div(Class("diag-grid"),
 				Div(Class("diag-col"),
@@ -181,46 +168,15 @@ func DashView(s state.Snapshot) Node {
 
 // DriveCluster renders the hero speedometer + Motor RPM SVG arc gauge.
 func DriveCluster(s state.Snapshot) Node {
-	mph, src, ok := s.Speed()
-	speedText := "—"
-	speedCls := "speed-val nodata"
-	if ok {
-		speedText = fmt.Sprintf("%.0f", math.Round(mph))
-		speedCls = "speed-val"
-	}
-
-	// A GPS fix needs no badge. Otherwise say why GPS speed is unavailable.
-	srcBadge, srcCls := "", ""
-	if src != "GPS" {
-		srcCls = "src-pill"
-		switch {
-		case s.GPS.Stale():
-			srcBadge = "GPS OFFLINE"
-		default:
-			srcBadge = "GPS NO FIX"
-		}
-		if src == "X1" {
-			srcBadge += " · HYPER X1"
-		}
-	}
-
-	tempStr := "—"
-	if !s.Orion.Stale() {
-		tempStr = fmt.Sprintf("%.0f °C", s.Orion.AvgTempC)
-	}
-	limStr := "—"
-	if !s.Orion.Stale() {
-		limStr = fmt.Sprintf("%.0f / %.0f A", s.Orion.DCL, s.Orion.CCL)
-	}
-
+	v := computeDrive(s)
 	srcAttrs := []Node{Attr("data-t", "drv.src"), Attr("data-c", "drv.src"), Attr("data-h", "drv.src")}
-	if srcCls != "" {
-		srcAttrs = append(srcAttrs, Class(srcCls))
+	if v.srcCls != "" {
+		srcAttrs = append(srcAttrs, Class(v.srcCls))
 	}
-	if srcBadge == "" {
+	if v.srcBadge == "" {
 		srcAttrs = append(srcAttrs, Attr("hidden", "hidden"))
 	} else {
-		srcAttrs = append(srcAttrs, Text(srcBadge))
+		srcAttrs = append(srcAttrs, Text(v.srcBadge))
 	}
 
 	return Div(Class("drive-grid"),
@@ -230,17 +186,17 @@ func DriveCluster(s state.Snapshot) Node {
 				Span(srcAttrs...),
 			),
 			Div(Class("speed-hero"),
-				Span(Class(speedCls), Attr("data-t", "drv.mph"), Attr("data-c", "drv.mph"), Text(speedText)),
+				Span(Class(v.speedCls), Attr("data-t", "drv.mph"), Attr("data-c", "drv.mph"), Text(v.speedText)),
 				Span(Class("speed-unit"), Text("MPH")),
 			),
 			Div(Class("speed-meta"),
 				Div(Class("mini-kv"),
 					Span(Class("mini-k"), Text("DCL / CCL")),
-					Span(Class("mini-v tnum"), Attr("data-t", "drv.lim"), Text(limStr)),
+					Span(Class("mini-v tnum"), Attr("data-t", "drv.lim"), Text(v.limStr)),
 				),
 				Div(Class("mini-kv"),
 					Span(Class("mini-k"), Text("PACK TEMP")),
-					Span(Class("mini-v tnum"), Attr("data-t", "drv.temp"), Text(tempStr)),
+					Span(Class("mini-v tnum"), Attr("data-t", "drv.temp"), Text(v.tempStr)),
 				),
 			),
 		),
@@ -252,40 +208,16 @@ func DriveCluster(s state.Snapshot) Node {
 
 // SOCStrip renders %SOC next to the horizontal Tesla-style battery graphic + inline pack V/A/kW.
 func SOCStrip(s state.Snapshot) Node {
-	stale := s.Orion.PackStale()
-	socText := "—"
-	if !stale {
-		pct := s.Orion.SOCPct
-		if pct < 0 {
-			pct = 0
-		}
-		if pct > 100 {
-			pct = 100
-		}
-		socText = fmt.Sprintf("%.0f%%", pct)
-	}
-
-	vStr, aStr, kwStr := "—", "—", "—"
-	if !stale {
-		packA := displayPackA(s.Orion.PackA)
-		vStr = fmt.Sprintf("%.1f V", s.Orion.PackV)
-		aStr = fmt.Sprintf("%.1f A", packA)
-		kw := s.Orion.PackV * packA / 1000.0
-		if math.Abs(kw) < 0.05 {
-			kw = 0
-		}
-		kwStr = fmt.Sprintf("%.1f kW", kw)
-	}
-
+	v := computeSOC(s)
 	return Div(Class("soc-strip"),
 		Div(Class("soc-left"),
-			Div(Class("soc-num tnum"), Attr("data-t", "soc.pct"), Text(socText)),
-			SOCBatterySVG(s.Orion.SOCPct, s.IsCharging(), stale),
+			Div(Class("soc-num tnum"), Attr("data-t", "soc.pct"), Text(v.socText)),
+			SOCBatterySVG(s.Orion.SOCPct, s.IsCharging(), v.stale),
 		),
 		Div(Class("soc-metrics"),
-			kvItemBind("PACK V", vStr, "", "soc.v", false),
-			kvItemBind("CURRENT", aStr, "", "soc.a", false),
-			kvItemBind("POWER", kwStr, "", "soc.kw", false),
+			kvItemBind("PACK V", v.vStr, "kv-v tnum", "soc.v", false),
+			kvItemBind("CURRENT", v.aStr, "kv-v tnum", "soc.a", false),
+			kvItemBind("POWER", v.kwStr, "kv-v tnum", "soc.kw", false),
 		),
 	)
 }
@@ -293,39 +225,28 @@ func SOCStrip(s state.Snapshot) Node {
 // ChargeSummary renders the summary header of the J1772 charging card.
 func ChargeSummary(s state.Snapshot) Node {
 	d := diagnoseJ1772(s)
-	extra := "TSM2500 offline"
-	if !s.Charger.Stale() {
-		extra = fmt.Sprintf("TSM %.1f V · %.1f A", s.Charger.OutputV, s.Charger.OutputA)
-	} else if d.Has0x6B4 && s.Orion.J1772ACLimitA > 0 {
-		extra = fmt.Sprintf("EVSE %.0f A", s.Orion.J1772ACLimitA)
-	}
 	return Div(Class("sum-row"),
 		Div(Class("sum-title"),
 			Span(Class("card-label"), Text("J1772 CHARGING")),
 			Span(Class("badge tone-"+string(d.BadgeTone)), Attr("data-t", "chg.badge"), Attr("data-c", "chg.badge"), Text(d.Badge)),
 		),
-		Span(Class("sum-meta tnum"), Attr("data-t", "chg.meta"), Text(extra)),
+		Span(Class("sum-meta tnum"), Attr("data-t", "chg.meta"), Text(computeChargeMeta(s, d))),
 	)
 }
 
 // MotorSummary renders the collapsed Motor / HyPer X1 card header.
 func MotorSummary(s state.Snapshot) Node {
-	badge, tone := "ONLINE", "ok"
-	if s.Hyper.Stale() {
-		badge, tone = "OFFLINE", "idle"
-	} else if s.Hyper.HasFault() {
-		badge, tone = fmt.Sprintf("FAULT %d", s.Hyper.FaultCode), "fault"
-	}
+	v := computeMotor(s)
 	metaAttrs := []Node{Attr("data-t", "mot.meta"), Attr("data-c", "mot.meta"), Attr("data-h", "mot.meta")}
-	if s.Hyper.Stale() {
+	if v.metaHidden {
 		metaAttrs = append(metaAttrs, Attr("hidden", "hidden"))
 	} else {
-		metaAttrs = append(metaAttrs, Class("sum-meta tnum"), Text(fmt.Sprintf("Inv %.0f°C · Mot %.0f°C", s.Hyper.InverterTempC, s.Hyper.MotorTempC)))
+		metaAttrs = append(metaAttrs, Class(v.metaCls), Text(v.meta))
 	}
 	return Div(Class("sum-row"),
 		Div(Class("sum-title"),
 			Span(Class("card-label"), Text("MOTOR & X1")),
-			Span(Class("badge tone-"+tone), Attr("data-t", "mot.badge"), Attr("data-c", "mot.badge"), Text(badge)),
+			Span(Class(v.badgeCls), Attr("data-t", "mot.badge"), Attr("data-c", "mot.badge"), Text(v.badge)),
 		),
 		Span(metaAttrs...),
 	)
@@ -333,46 +254,34 @@ func MotorSummary(s state.Snapshot) Node {
 
 // MotorDetail renders expanded HyPer X1 telemetry.
 func MotorDetail(s state.Snapshot) Node {
-	st := s.Hyper.Stale()
-	faultStr := "None"
-	faultCls := ""
-	if st {
-		faultStr = "NO DATA"
-	} else if s.Hyper.HasFault() {
-		faultStr = fmt.Sprintf("Code %d · Lvl %d", s.Hyper.FaultCode, s.Hyper.FaultLevel)
-		faultCls = "val-fault"
-	}
+	v := computeMotor(s)
 	return Div(Class("kv-grid"),
-		kvItemBind("INV TEMP", fmtUnit(s.Hyper.InverterTempC, "°C", 0, st), "", "mot.invt", false),
-		kvItemBind("MOT TEMP", fmtUnit(s.Hyper.MotorTempC, "°C", 0, st), "", "mot.mott", false),
-		kvItemBind("DC BUS V", fmtUnit(s.Hyper.DCBusV, "V", 1, st), "", "mot.busv", false),
-		kvItemBind("DC BUS A", fmtUnit(s.Hyper.DCBusA, "A", 1, st), "", "mot.busa", false),
-		kvItemBind("KEY 12V", fmtUnit(s.Hyper.KeySwitchV, "V", 2, st), "", "mot.keyv", false),
-		kvItemBind("FAULT", faultStr, faultCls, "mot.fault", true),
-		kvItemBind("FLAGS", fmtHex16(s.Hyper.SystemFlags, st), "", "mot.flags", false),
+		kvItemBind("INV TEMP", v.invT, "kv-v tnum", "mot.invt", false),
+		kvItemBind("MOT TEMP", v.motT, "kv-v tnum", "mot.mott", false),
+		kvItemBind("DC BUS V", v.busV, "kv-v tnum", "mot.busv", false),
+		kvItemBind("DC BUS A", v.busA, "kv-v tnum", "mot.busa", false),
+		kvItemBind("KEY 12V", v.keyV, "kv-v tnum", "mot.keyv", false),
+		kvItemBind("FAULT", v.faultStr, v.faultCls, "mot.fault", true),
+		kvItemBind("FLAGS", v.flags, "kv-v tnum", "mot.flags", false),
 	)
 }
 
 // RelaysSummary renders the collapsed Orion relay / contactor header.
 func RelaysSummary(s state.Snapshot) Node {
-	badge, tone := "OK", "ok"
-	if s.Orion.Stale() {
-		badge, tone = "NO DATA", "warn"
-	}
-	pst := s.Orion.PackStale()
+	v := computeRelays(s)
 	pillsAttrs := []Node{Class("pill-strip summary-pills"), Attr("data-h", "rel.pills")}
-	if pst {
+	if v.pillsHidden {
 		pillsAttrs = append(pillsAttrs, Attr("hidden", "hidden"))
 	}
 	pillsAttrs = append(pillsAttrs,
-		relayPillBind("Discharge Enable", !pst && s.Orion.DischargeRelay(), "rel.s.dis"),
-		relayPillBind("Charge Enable", !pst && s.Orion.ChargeRelay(), "rel.s.chg"),
-		relayPillBind("Charger Safety", !pst && s.Orion.ChargerSafety(), "rel.s.safe"),
+		relayPillBind("Discharge Enable", v.dis, "rel.s.dis"),
+		relayPillBind("Charge Enable", v.chg, "rel.s.chg"),
+		relayPillBind("Charger Safety", v.safe, "rel.s.safe"),
 	)
 	return Div(Class("sum-row"),
 		Div(Class("sum-title"),
 			Span(Class("card-label"), Text("RELAYS")),
-			Span(Class("badge tone-"+tone), Attr("data-t", "rel.badge"), Attr("data-c", "rel.badge"), Text(badge)),
+			Span(Class(v.badgeCls), Attr("data-t", "rel.badge"), Attr("data-c", "rel.badge"), Text(v.badge)),
 		),
 		Div(pillsAttrs...),
 	)
@@ -380,21 +289,20 @@ func RelaysSummary(s state.Snapshot) Node {
 
 // RelaysDetail renders expanded Orion relay outputs and inferred vehicle contactors.
 func RelaysDetail(s state.Snapshot) Node {
-	o := s.Orion
-	pst := o.PackStale()
+	v := computeRelays(s)
 	return Div(Class("relays-detail"),
 		relayGroup("RELAY STATUS",
-			relayPillBind("Discharge Enable", !pst && o.DischargeRelay(), "rel.d.dis"),
-			relayPillBind("Charge Enable", !pst && o.ChargeRelay(), "rel.d.chg"),
-			relayPillBind("Charger Safety", !pst && o.ChargerSafety(), "rel.d.safe"),
+			relayPillBind("Discharge Enable", v.dis, "rel.d.dis"),
+			relayPillBind("Charge Enable", v.chg, "rel.d.chg"),
+			relayPillBind("Charger Safety", v.safe, "rel.d.safe"),
 		),
 		Div(Class("relay-group"),
 			Div(Class("relay-group-label"), Text("VEHICLE")),
 			Div(Class("pill-strip wrap relay-vehicle"),
-				relayItemBind("K1", "Charger AC", !pst && o.T92Closed(), "rel.d.k1"),
-				relayItemBind("K2", "Precharge", !pst && o.K2Closed(), "rel.d.k2"),
-				relayItemBind("K3", "Switched 12V", !pst && o.K3Closed(), "rel.d.k3"),
-				relayItemBind("K4", "DC-DC key", !pst && o.K4Closed(), "rel.d.k4"),
+				relayItemBind("K1", "Charger AC", v.k1, "rel.d.k1"),
+				relayItemBind("K2", "Precharge", v.k2, "rel.d.k2"),
+				relayItemBind("K3", "Switched 12V", v.k3, "rel.d.k3"),
+				relayItemBind("K4", "DC-DC key", v.k4, "rel.d.k4"),
 			),
 		),
 	)
@@ -402,34 +310,23 @@ func RelaysDetail(s state.Snapshot) Node {
 
 // BMSSummary renders the collapsed Orion BMS header with the 12 V supply.
 func BMSSummary(s state.Snapshot) Node {
-	o := s.Orion
-	badge, tone := "OK", "ok"
-	meta := "—"
-	if o.Stale() {
-		badge, tone = "NO DATA", "warn"
-	} else {
-		meta = fmt.Sprintf("%.1f V", o.SupplyV)
-		if o.SupplyV > 0 && o.SupplyV < 11.5 {
-			badge, tone = "LOW 12V", "warn"
-		}
-	}
-	pst := o.PackStale()
+	v := computeBMS(s)
 	pillsAttrs := []Node{Class("pill-strip wrap summary-pills"), Attr("data-h", "bms.pills")}
-	if pst {
+	if v.pillsHidden {
 		pillsAttrs = append(pillsAttrs, Attr("hidden", "hidden"))
 	}
 	pillsAttrs = append(pillsAttrs,
-		relayPillBind("Always-On Power", !pst && o.AlwaysOn(), "bms.s.aon"),
-		relayPillBind("Ready Power", !pst && o.IsReadyInput(), "bms.s.rdy"),
-		relayPillBind("Charge Power", !pst && o.IsChargingInput(), "bms.s.chg"),
+		relayPillBind("Always-On Power", v.aon, "bms.s.aon"),
+		relayPillBind("Ready Power", v.rdy, "bms.s.rdy"),
+		relayPillBind("Charge Power", v.chg, "bms.s.chg"),
 	)
 	return Div(Class("bms-sum"),
 		Div(Class("sum-row"),
 			Div(Class("sum-title"),
 				Span(Class("card-label"), Text("BMS")),
-				Span(Class("badge tone-"+tone), Attr("data-t", "bms.badge"), Attr("data-c", "bms.badge"), Text(badge)),
+				Span(Class(v.badgeCls), Attr("data-t", "bms.badge"), Attr("data-c", "bms.badge"), Text(v.badge)),
 			),
-			Span(Class("sum-meta tnum bms-sum-v"), Attr("data-t", "bms.v"), Text(meta)),
+			Span(Class("sum-meta tnum bms-sum-v"), Attr("data-t", "bms.v"), Text(v.meta)),
 		),
 		Div(pillsAttrs...),
 	)
@@ -437,21 +334,16 @@ func BMSSummary(s state.Snapshot) Node {
 
 // BMSDetail renders Orion BMS flags and the 12 V supply readout.
 func BMSDetail(s state.Snapshot) Node {
-	o := s.Orion
-	pst := o.PackStale()
-	supCls := ""
-	if !o.Stale() && o.SupplyV > 0 && o.SupplyV < 11.5 {
-		supCls = "val-warn"
-	}
+	v := computeBMS(s)
 	return Div(Class("bms-detail"),
 		relayGroup("BMS FLAGS",
-			relayPillBind("Always-On Power", !pst && o.AlwaysOn(), "bms.d.aon"),
-			relayPillBind("Ready Power", !pst && o.IsReadyInput(), "bms.d.rdy"),
-			relayPillBind("Charge Power", !pst && o.IsChargingInput(), "bms.d.chg"),
-			relayPillBind("Charge Mode", !pst && o.ChargeMode(), "bms.d.mode"),
+			relayPillBind("Always-On Power", v.aon, "bms.d.aon"),
+			relayPillBind("Ready Power", v.rdy, "bms.d.rdy"),
+			relayPillBind("Charge Power", v.chg, "bms.d.chg"),
+			relayPillBind("Charge Mode", v.mode, "bms.d.mode"),
 		),
 		Div(Class("kv-grid compact"),
-			kvItemBind("BMS 12V", fmtUnit(o.SupplyV, "V", 1, o.Stale()), supCls, "bms.d.v", true),
+			kvItemBind("BMS 12V", v.supV, v.supCls, "bms.d.v", true),
 		),
 	)
 }
@@ -500,52 +392,35 @@ func faultBannerDetail(s state.Snapshot, mil bool) string {
 
 // PackSummary renders the Pack Health & Voltages header strip.
 func PackSummary(s state.Snapshot) Node {
-	st := s.Orion.Stale()
-	meta := "NO DATA"
-	if !st {
-		meta = fmt.Sprintf("%.1f Ah · SOH %.0f%% · T %.0f…%.0f °C",
-			s.Orion.PackAh, s.Orion.SOHPct, s.Orion.LowTempC, s.Orion.HighTempC)
-	}
+	v := computePack(s)
 	return Div(Class("sum-row"),
 		Div(Class("sum-title"),
 			Span(Class("card-label"), Text("PACK HEALTH & VOLTAGES")),
 		),
-		Span(Class("sum-meta tnum"), Attr("data-t", "pack.meta"), Text(meta)),
+		Span(Class("sum-meta tnum"), Attr("data-t", "pack.meta"), Text(v.meta)),
 	)
 }
 
 // PackDetail renders the Pack Health & Voltages grid.
 func PackDetail(s state.Snapshot) Node {
-	o := s.Orion
-	st := o.Stale()
+	v := computePack(s)
 	return Div(Class("kv-grid four"),
-		kvItemBind("PACK AH", fmtUnit(o.PackAh, "Ah", 1, st), "", "pack.ah", false),
-		kvItemBind("DOD", fmtUnit(o.DODPct, "%", 1, st), "", "pack.dod", false),
-		kvItemBind("SOH", fmtUnit(o.SOHPct, "%", 0, st), "", "pack.soh", false),
-		kvItemBind("CYCLES", fmtUnit(o.PackCycles, "", 0, st), "", "pack.cyc", false),
-		kvItemBind("OPEN V", fmtUnit(o.PackOpenV, "V", 1, st), "", "pack.openv", false),
-		kvItemBind("SUMMED V", fmtUnit(o.PackSummedV, "V", 1, st), "", "pack.sumv", false),
-		kvItemBind("PACK R", fmtUnit(o.PackResOhm*1000, "mΩ", 1, st), "", "pack.res", false),
+		kvItemBind("PACK AH", v.ah, "kv-v tnum", "pack.ah", false),
+		kvItemBind("DOD", v.dod, "kv-v tnum", "pack.dod", false),
+		kvItemBind("SOH", v.soh, "kv-v tnum", "pack.soh", false),
+		kvItemBind("CYCLES", v.cyc, "kv-v tnum", "pack.cyc", false),
+		kvItemBind("OPEN V", v.openV, "kv-v tnum", "pack.openv", false),
+		kvItemBind("SUMMED V", v.sumV, "kv-v tnum", "pack.sumv", false),
+		kvItemBind("PACK R", v.res, "kv-v tnum", "pack.res", false),
 	)
 }
 
 // CellsCard renders the 5x6 battery cell array with HTMX tap-for-details buttons.
 func CellsCard(s state.Snapshot) Node {
-	summary := "NO DATA"
-	balCount := 0
-	for _, c := range s.Orion.Cells {
-		if c.Fresh(state.CellStale) && c.VoltageV >= 0.5 && c.Shunting {
-			balCount++
-		}
-	}
-	if !s.Orion.Stale() && (s.Orion.CellMinV > 0 || s.Orion.CellMaxV > 0 || len(s.Orion.Cells) > 0) {
-		summary = fmt.Sprintf("min %.3f V · max %.3f V · Δ %.0f mV",
-			s.Orion.CellMinV, s.Orion.CellMaxV, s.Orion.CellDeltaV*1000)
-	}
-
+	v := computeCells(s)
 	balAttrs := []Node{Class("badge tone-fault"), Attr("data-t", "cells.bal"), Attr("data-h", "cells.bal")}
-	if balCount > 0 {
-		balAttrs = append(balAttrs, Text(fmt.Sprintf("BAL %d", balCount)))
+	if v.balCount > 0 {
+		balAttrs = append(balAttrs, Text(fmt.Sprintf("BAL %d", v.balCount)))
 	} else {
 		balAttrs = append(balAttrs, Attr("hidden", "hidden"))
 	}
@@ -554,84 +429,43 @@ func CellsCard(s state.Snapshot) Node {
 		Div(Class("cells-head"),
 			Span(Class("card-label"), Text("BATTERY CELL ARRAY (5 × 6)")),
 			Div(Class("cells-head-r"),
-				Span(Class("cells-summary tnum"), Attr("data-t", "cells.sum"), Text(summary)),
+				Span(Class("cells-summary tnum"), Attr("data-t", "cells.sum"), Text(v.summary)),
 				Span(balAttrs...),
 			),
 		),
-		cellGrid(s),
+		cellGrid(v),
 		P(Class("note"), Text("Tap any cell for open V, sag, IR, and balance · Red = balancing · Lowest cell outlined when Δ > 10 mV")),
 	)
 }
 
-func cellGrid(s state.Snapshot) Node {
-	modules := s.Orion.CellModules
-	taps := s.Orion.CellTaps
-	if modules == 0 {
-		modules = 5
-	}
-	if taps == 0 {
-		taps = 6
-	}
-	cells := s.Orion.Cells
-	if len(cells) == 0 {
+func cellGrid(v cellsView) Node {
+	if v.cellCount == 0 {
 		return Div(Class("cell-empty"), Text("Waiting for Orion cell broadcast (ID 0x36 on CAN1)…"))
 	}
-
-	packMin, packMax := s.Orion.CellMinV, s.Orion.CellMaxV
-	markLow := packMin > 0 && (packMax-packMin)*1000 > 10
-	rows := make([]Node, 0, modules)
-	for m := 0; m < modules; m++ {
-		tapsNodes := make([]Node, 0, taps+2)
+	rows := make([]Node, 0, v.modules)
+	for m := 0; m < v.modules; m++ {
+		tapsNodes := make([]Node, 0, v.taps+2)
 		tapsNodes = append(tapsNodes, Div(Class("cell-mod"), Text(fmt.Sprintf("M%d", m+1))))
-		modMin, modMax := 0.0, 0.0
-		modHave := false
-		for t := 0; t < taps; t++ {
-			idx := m*taps + t
-			cls := "cell"
-			label := "—"
-			if idx < len(cells) {
-				cell := cells[idx]
-				if cell.Fresh(state.CellStale) && cell.VoltageV >= 0.5 {
-					label = fmt.Sprintf("%.3f", cell.VoltageV)
-					if cell.Shunting {
-						cls += " bal"
-					}
-					if markLow && cell.VoltageV <= packMin+0.0005 {
-						cls += " lo"
-					}
-					if !modHave || cell.VoltageV < modMin {
-						modMin = cell.VoltageV
-					}
-					if !modHave || cell.VoltageV > modMax {
-						modMax = cell.VoltageV
-					}
-					modHave = true
-				} else {
-					cls += " stale"
-				}
-			} else {
-				cls += " stale"
-			}
-			key := fmt.Sprintf("cell.%d", idx)
+		for t := 0; t < v.taps; t++ {
+			tile := v.tiles[m*v.taps+t]
+			key := fmt.Sprintf("cell.%d", tile.idx)
 			tapsNodes = append(tapsNodes, Button(
 				Type("button"),
-				Class(cls),
-				Attr("data-id", fmt.Sprintf("%d", idx)),
+				Class(tile.cls),
+				Attr("data-id", fmt.Sprintf("%d", tile.idx)),
 				Attr("data-t", key),
 				Attr("data-c", key),
-				Attr("hx-get", fmt.Sprintf("/partials/cell/%d", idx)),
+				Attr("hx-get", fmt.Sprintf("/partials/cell/%d", tile.idx)),
 				Attr("hx-target", "#cell-pop"),
 				Attr("hx-swap", "innerHTML"),
-				Text(label),
+				Text(tile.label),
 			))
 		}
-		deltaText := ""
 		deltaCls := "cell-delta"
-		if modHave {
-			deltaText = fmt.Sprintf("Δ%.0f", (modMax-modMin)*1000)
+		if v.modDeltas[m] != "" {
 			deltaCls = "cell-delta tnum"
 		}
-		tapsNodes = append(tapsNodes, Div(Class(deltaCls), Attr("data-t", fmt.Sprintf("mod.%d", m)), Text(deltaText)))
+		tapsNodes = append(tapsNodes, Div(Class(deltaCls), Attr("data-t", fmt.Sprintf("mod.%d", m)), Text(v.modDeltas[m])))
 		rows = append(rows, Div(Class("cell-row"), Group(tapsNodes)))
 	}
 	return Div(Class("cell-grid"), Group(rows))
@@ -775,11 +609,7 @@ func CANDump(frames []state.CANFrame, total uint64, hz float64, live bool, cm *c
 	)...)
 }
 
-func kvItemBind(label, val, valCls, key string, bindCls bool) Node {
-	cls := "kv-v tnum"
-	if valCls != "" {
-		cls += " " + valCls
-	}
+func kvItemBind(label, val, cls, key string, bindCls bool) Node {
 	attrs := []Node{Class(cls), Attr("data-t", key)}
 	if bindCls {
 		attrs = append(attrs, Attr("data-c", key))

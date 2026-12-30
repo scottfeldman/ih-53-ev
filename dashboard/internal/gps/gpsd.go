@@ -57,10 +57,8 @@ func (c *Client) Run(ctx context.Context) {
 }
 
 func (c *Client) serveConn(ctx context.Context, conn net.Conn) {
-	go func() {
-		<-ctx.Done()
-		_ = conn.Close()
-	}()
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
 	c.State.UpdateGPS(func(g *state.GPSState) { g.Connected = true })
 	_, err := conn.Write([]byte("?WATCH={\"enable\":true,\"json\":true}\n"))
 	if err != nil {

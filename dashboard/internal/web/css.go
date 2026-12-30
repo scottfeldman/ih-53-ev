@@ -249,7 +249,6 @@ body.has-fault::after {
   padding: 4px 10px; border-radius: 999px;
   background: var(--track); color: var(--muted);
 }
-.src-pill.ok { background: var(--tint-ok); color: var(--accent); }
 .speed-hero {
   display: flex; align-items: baseline; gap: 10px;
   padding: 6px 0;
@@ -322,7 +321,6 @@ body.has-fault::after {
   gap: 10px; flex-wrap: wrap;
 }
 .sum-title { display: flex; align-items: center; gap: 10px; }
-.sum-right { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .sum-meta { font-size: 0.92rem; font-weight: 700; color: var(--muted); }
 .exp-card[open] .summary-pills { display: none; }
 .bms-sum { display: flex; flex-direction: column; gap: 8px; }
@@ -412,16 +410,13 @@ body.has-fault::after {
   color: var(--muted); font-size: 0.62rem; font-weight: 600;
   line-height: 1.15; text-align: center;
 }
-.rpill.on.fault { background: var(--tint-fault); border-color: var(--fault); color: var(--fault); }
 .btn {
   min-height: 44px; padding: 10px 18px; border: 0; border-radius: 12px;
   font-size: 0.95rem; font-weight: 700; cursor: pointer; font-family: inherit;
   background: var(--track); color: var(--text);
 }
 .btn.sm { min-height: 38px; padding: 7px 14px; font-size: 0.88rem; }
-.btn.danger { background: var(--fault); color: #ffffff; }
 .note { color: var(--muted); font-size: 0.86rem; margin: 12px 0 0; }
-.note.inline { margin: 0; }
 
 /* Overhead energy-flow diagram */
 .energy-card { padding: 14px 16px 10px; }
@@ -630,7 +625,7 @@ body.dash-lost::after { display: none; }
     padding-top: 10px;
     padding-bottom: 10px;
   }
-  .top-center:not(:has(.fault-banner)) { display: none; }
+  body:not(.has-fault) .top-center { display: none; }
 }
 
 /* Responsive fallback for smaller dev windows */

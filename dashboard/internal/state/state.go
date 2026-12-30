@@ -39,7 +39,6 @@ type VehicleState struct {
 	charger ChargerState
 	hyper   HyperState
 	gps     GPSState
-	updated time.Time
 
 	canLog   [canLogCap]CANFrame
 	canHead  int
@@ -53,12 +52,11 @@ type VehicleState struct {
 
 // Snapshot is a mutex-free copy for UI / readers.
 type Snapshot struct {
-	Orion     OrionState
-	Charger   ChargerState
-	Hyper     HyperState
-	GPS       GPSState
-	UpdatedAt time.Time
-	Seq       uint64
+	Orion   OrionState
+	Charger ChargerState
+	Hyper   HyperState
+	GPS     GPSState
+	Seq     uint64
 }
 
 type OrionState struct {
@@ -90,11 +88,9 @@ type OrionState struct {
 	Cells          []CellTap // per-tap from Orion cell broadcast (30 = 5×6)
 	CellModules    int
 	CellTaps       int
-	CellsSeenAt    time.Time
 	DTCs           []string // active trouble codes, "P0ACA · Charge Interlock Fault"
 	SeenAt         time.Time
 	PackSeenAt     time.Time // last pack V/A/SOC broadcast (0x6B0)
-	BroadcastAt    time.Time // last matching canmap broadcast
 	FaultsSeenAt   time.Time // last trouble code broadcast
 }
 
@@ -146,10 +142,6 @@ func (o OrionState) K2Closed() bool  { return o.IsReadyInput() && o.DischargeRel
 func (o OrionState) K4Closed() bool  { return o.AlwaysOn() && o.DischargeRelay() }
 func (o OrionState) T92Closed() bool { return o.IsChargingInput() && o.ChargerSafety() }
 func (o OrionState) K3Closed() bool  { return o.IsReadyInput() }
-
-func (o OrionState) PackKW() float64 {
-	return o.PackV * o.PackA / 1000.0
-}
 
 type ChargerState struct {
 	OutputV         float64
@@ -211,12 +203,11 @@ func (s *VehicleState) Snapshot() Snapshot {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := Snapshot{
-		Orion:     s.orion,
-		Charger:   s.charger,
-		Hyper:     s.hyper,
-		GPS:       s.gps,
-		UpdatedAt: s.updated,
-		Seq:       s.seq.Load(),
+		Orion:   s.orion,
+		Charger: s.charger,
+		Hyper:   s.hyper,
+		GPS:     s.gps,
+		Seq:     s.seq.Load(),
 	}
 	if s.orion.Cells != nil {
 		out.Orion.Cells = append([]CellTap(nil), s.orion.Cells...)
@@ -237,14 +228,12 @@ func (s *VehicleState) UpdateOrion(fn func(*OrionState)) {
 	wasJ1772Stale := prev.j1772StaleAt(now)
 	wasFaultsStale := prev.faultsStaleAt(now)
 	fn(&s.orion)
-	s.updated = now
-	now2 := time.Now()
 	var kind ChangeKind
 	if !orionFieldsEqual(prev, s.orion) ||
-		wasStale != s.orion.staleAt(now2) ||
-		wasPackStale != s.orion.packStaleAt(now2) ||
-		wasJ1772Stale != s.orion.j1772StaleAt(now2) ||
-		wasFaultsStale != s.orion.faultsStaleAt(now2) {
+		wasStale != s.orion.staleAt(now) ||
+		wasPackStale != s.orion.packStaleAt(now) ||
+		wasJ1772Stale != s.orion.j1772StaleAt(now) ||
+		wasFaultsStale != s.orion.faultsStaleAt(now) {
 		kind |= ChangeOrion
 	}
 	if len(prev.Cells) != len(s.orion.Cells) ||
@@ -274,10 +263,8 @@ func (s *VehicleState) UpdateOrionCell(idx int, fn func(*OrionState)) {
 		prevFresh = prevCell.freshAt(now, CellStale)
 	}
 	fn(&s.orion)
-	s.updated = now
-	now2 := time.Now()
 	var kind ChangeKind
-	if wasStale != s.orion.staleAt(now2) {
+	if wasStale != s.orion.staleAt(now) {
 		kind |= ChangeOrion
 	}
 	cellsChanged := len(s.orion.Cells) != prevLen ||
@@ -288,7 +275,7 @@ func (s *VehicleState) UpdateOrionCell(idx int, fn func(*OrionState)) {
 		s.orion.CellDeltaV != prevDelta
 	if !cellsChanged && idx >= 0 && idx < len(s.orion.Cells) {
 		cur := s.orion.Cells[idx]
-		if !hadCell || prevFresh != cur.freshAt(now2, CellStale) || !cellFieldsEqual(prevCell, cur) {
+		if !hadCell || prevFresh != cur.freshAt(now, CellStale) || !cellFieldsEqual(prevCell, cur) {
 			cellsChanged = true
 		}
 	}
@@ -305,9 +292,8 @@ func (s *VehicleState) UpdateCharger(fn func(*ChargerState)) {
 	prev := s.charger
 	wasStale := prev.staleAt(now)
 	fn(&s.charger)
-	s.updated = now
 	var kind ChangeKind
-	if !chargerFieldsEqual(prev, s.charger) || wasStale != s.charger.staleAt(time.Now()) {
+	if !chargerFieldsEqual(prev, s.charger) || wasStale != s.charger.staleAt(now) {
 		kind = ChangeCharger
 	}
 	s.mu.Unlock()
@@ -320,9 +306,8 @@ func (s *VehicleState) UpdateHyper(fn func(*HyperState)) {
 	prev := s.hyper
 	wasStale := prev.staleAt(now)
 	fn(&s.hyper)
-	s.updated = now
 	var kind ChangeKind
-	if !hyperFieldsEqual(prev, s.hyper) || wasStale != s.hyper.staleAt(time.Now()) {
+	if !hyperFieldsEqual(prev, s.hyper) || wasStale != s.hyper.staleAt(now) {
 		kind = ChangeHyper
 	}
 	s.mu.Unlock()
@@ -335,9 +320,8 @@ func (s *VehicleState) UpdateGPS(fn func(*GPSState)) {
 	prev := s.gps
 	wasStale := prev.staleAt(now)
 	fn(&s.gps)
-	s.updated = now
 	var kind ChangeKind
-	if !gpsFieldsEqual(prev, s.gps) || wasStale != s.gps.staleAt(time.Now()) {
+	if !gpsFieldsEqual(prev, s.gps) || wasStale != s.gps.staleAt(now) {
 		kind = ChangeGPS
 	}
 	s.mu.Unlock()
@@ -447,11 +431,9 @@ func (s *VehicleState) Demo() {
 		Cells:          cells,
 		CellModules:    5,
 		CellTaps:       6,
-		CellsSeenAt:    now,
 		DTCs:           nil,
 		SeenAt:         now,
 		PackSeenAt:     now,
-		BroadcastAt:    now,
 		FaultsSeenAt:   now,
 	}
 	s.charger = ChargerState{
@@ -469,26 +451,24 @@ func (s *VehicleState) Demo() {
 	s.gps = GPSState{
 		SpeedMPH: 29.1, FixMode: 3, Satellites: 9, Connected: true, SeenAt: now,
 	}
-	s.updated = now
-	now2 := time.Now()
 	var kind ChangeKind
 	if !orionFieldsEqual(prevOrion, s.orion) ||
-		wasOrionStale != s.orion.staleAt(now2) ||
-		wasPackStale != s.orion.packStaleAt(now2) ||
-		wasJ1772Stale != s.orion.j1772StaleAt(now2) ||
-		wasFaultsStale != s.orion.faultsStaleAt(now2) {
+		wasOrionStale != s.orion.staleAt(now) ||
+		wasPackStale != s.orion.packStaleAt(now) ||
+		wasJ1772Stale != s.orion.j1772StaleAt(now) ||
+		wasFaultsStale != s.orion.faultsStaleAt(now) {
 		kind |= ChangeOrion
 	}
-	if !cellsEqual(prevCells, s.orion.Cells, now2) {
+	if !cellsEqual(prevCells, s.orion.Cells, now) {
 		kind |= ChangeCells
 	}
-	if !chargerFieldsEqual(prevCharger, s.charger) || wasChargerStale != s.charger.staleAt(now2) {
+	if !chargerFieldsEqual(prevCharger, s.charger) || wasChargerStale != s.charger.staleAt(now) {
 		kind |= ChangeCharger
 	}
-	if !hyperFieldsEqual(prevHyper, s.hyper) || wasHyperStale != s.hyper.staleAt(now2) {
+	if !hyperFieldsEqual(prevHyper, s.hyper) || wasHyperStale != s.hyper.staleAt(now) {
 		kind |= ChangeHyper
 	}
-	if !gpsFieldsEqual(prevGPS, s.gps) || wasGPSStale != s.gps.staleAt(now2) {
+	if !gpsFieldsEqual(prevGPS, s.gps) || wasGPSStale != s.gps.staleAt(now) {
 		kind |= ChangeGPS
 	}
 	s.mu.Unlock()

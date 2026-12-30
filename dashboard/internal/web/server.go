@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"fmt"
 	"log"
 	"net/http"
@@ -53,23 +54,7 @@ func New(vs *state.VehicleState) *Server {
 	app.Get("/events/can", s.handleEventsCAN)
 	app.Get("/events/cell/:id", s.handleEventsCell)
 
-	// On-demand HTML partials (cell popup, CAN pause/resume, direct inspection)
-	app.Get("/partials/topbar", s.handleTopbar)
-	app.Get("/partials/power-rail", s.handlePowerRail)
-	app.Get("/partials/drive", s.handleDrivePartial)
-	app.Get("/partials/soc", s.handleSOCPartial)
-	app.Get("/partials/charge-sum", s.handleChargeSum)
-	app.Get("/partials/charge-flow", s.handleChargeFlow)
-	app.Get("/partials/motor-sum", s.handleMotorSum)
-	app.Get("/partials/motor-detail", s.handleMotorDetail)
-	app.Get("/partials/relays-sum", s.handleRelaysSum)
-	app.Get("/partials/relays-detail", s.handleRelaysDetail)
-	app.Get("/partials/bms-sum", s.handleBMSSum)
-	app.Get("/partials/bms-detail", s.handleBMSDetail)
-	app.Get("/partials/fault-banner", s.handleFaultBanner)
-	app.Get("/partials/pack-sum", s.handlePackSum)
-	app.Get("/partials/pack-detail", s.handlePackDetail)
-	app.Get("/partials/energy", s.handleEnergyPartial)
+	// On-demand HTML partials
 	app.Get("/partials/cells", s.handleCellsPartial)
 	app.Get("/partials/cell/:id", s.handleCellPopupPartial)
 	app.Get("/partials/can", s.handleCANPartial)
@@ -96,23 +81,16 @@ func (s *Server) Shutdown() error {
 
 func render(c *fiber.Ctx, nodes ...Node) error {
 	c.Set("Content-Type", "text/html; charset=utf-8")
-	w := &byteWriter{}
+	var buf bytes.Buffer
 	for _, n := range nodes {
 		if n == nil {
 			continue
 		}
-		if err := n.Render(w); err != nil {
+		if err := n.Render(&buf); err != nil {
 			return err
 		}
 	}
-	return c.Send(w.b)
-}
-
-type byteWriter struct{ b []byte }
-
-func (w *byteWriter) Write(p []byte) (int, error) {
-	w.b = append(w.b, p...)
-	return len(p), nil
+	return c.Send(buf.Bytes())
 }
 
 func currentTheme(c *fiber.Ctx) string {
@@ -203,42 +181,6 @@ func SchematicView(available bool) Node {
 	)
 }
 
-func (s *Server) handleTopbar(c *fiber.Ctx) error { return render(c, TopbarStatus(s.State.Snapshot())) }
-func (s *Server) handleFaultBanner(c *fiber.Ctx) error {
-	return render(c, FaultBanner(s.State.Snapshot()))
-}
-func (s *Server) handlePowerRail(c *fiber.Ctx) error { return render(c, PowerRail(s.State.Snapshot())) }
-func (s *Server) handleDrivePartial(c *fiber.Ctx) error {
-	return render(c, DriveCluster(s.State.Snapshot()))
-}
-func (s *Server) handleSOCPartial(c *fiber.Ctx) error { return render(c, SOCStrip(s.State.Snapshot())) }
-func (s *Server) handleChargeSum(c *fiber.Ctx) error {
-	return render(c, ChargeSummary(s.State.Snapshot()))
-}
-func (s *Server) handleChargeFlow(c *fiber.Ctx) error {
-	return render(c, J1772Diagram(s.State.Snapshot()))
-}
-func (s *Server) handleMotorSum(c *fiber.Ctx) error {
-	return render(c, MotorSummary(s.State.Snapshot()))
-}
-func (s *Server) handleMotorDetail(c *fiber.Ctx) error {
-	return render(c, MotorDetail(s.State.Snapshot()))
-}
-func (s *Server) handleRelaysSum(c *fiber.Ctx) error {
-	return render(c, RelaysSummary(s.State.Snapshot()))
-}
-func (s *Server) handleRelaysDetail(c *fiber.Ctx) error {
-	return render(c, RelaysDetail(s.State.Snapshot()))
-}
-func (s *Server) handleBMSSum(c *fiber.Ctx) error    { return render(c, BMSSummary(s.State.Snapshot())) }
-func (s *Server) handleBMSDetail(c *fiber.Ctx) error { return render(c, BMSDetail(s.State.Snapshot())) }
-func (s *Server) handlePackSum(c *fiber.Ctx) error   { return render(c, PackSummary(s.State.Snapshot())) }
-func (s *Server) handlePackDetail(c *fiber.Ctx) error {
-	return render(c, PackDetail(s.State.Snapshot()))
-}
-func (s *Server) handleEnergyPartial(c *fiber.Ctx) error {
-	return render(c, EnergyState(s.State.Snapshot()))
-}
 func (s *Server) handleCellsPartial(c *fiber.Ctx) error {
 	return render(c, CellsCard(s.State.Snapshot()))
 }
@@ -294,54 +236,63 @@ func (s *Server) handleHTMX(c *fiber.Ctx) error {
 	return c.SendString(htmxMinJS)
 }
 
-// Minimal glue solely for positioning the HTMX-loaded #cell-pop next to the tapped cell
-// and dismissing it on ×, Escape, or any outside click.
-const cellPopupGlueJS = `
+// Client runtime:
+//  1. In-place JSON-diff SSE client (batches updates into requestAnimationFrame).
+//  2. Floating #cell-pop positioning and dismissal.
+//  3. Lost-connection watchdog probing /api/health only after a transport error.
+const dashClientJS = `
 (function () {
-  var anchorRect = null;
-  function pop() { return document.getElementById("cell-pop"); }
-  function closePop() {
-    anchorRect = null;
-    if (window.__dashCloseCellSSE) window.__dashCloseCellSSE();
-    var p = pop();
-    if (!p) return;
-    p.hidden = true;
-    p.innerHTML = "";
-  }
-  function place(r) {
-    var p = pop();
-    if (!p || !r) return;
-    p.hidden = false;
-    var left = r.right + 8, top = r.top;
-    if (left + p.offsetWidth > window.innerWidth - 8) left = r.left - p.offsetWidth - 8;
-    if (left < 8) left = 8;
-    if (top + p.offsetHeight > window.innerHeight - 8) top = window.innerHeight - p.offsetHeight - 8;
-    if (top < 8) top = 8;
-    p.style.left = left + "px";
-    p.style.top = top + "px";
-  }
-  document.addEventListener("click", function (e) {
-    if (e.target.closest("#cell-pop [data-close]")) { closePop(); return; }
-    if (e.target.closest("#cell-pop")) return;
-    var cell = e.target.closest(".cell[data-id]");
-    if (cell) { anchorRect = cell.getBoundingClientRect(); return; }
-    closePop();
-  });
-  document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") closePop();
-  });
-  document.body.addEventListener("htmx:afterSwap", function (e) {
-    if (e.detail.target && e.detail.target.id === "cell-pop" && anchorRect) place(anchorRect);
-  });
-})();
-`
+  // --- Lost-connection watchdog ---
+  var PROBE_MS = 1000, RETRY_MS = 600, TIMEOUT_MS = 1500, FAILS_TO_LOST = 2;
+  var fails = 0, lost = false, probeTimer = null, inflight = false;
 
-// In-place JSON-diff SSE client. Applies changed text, classes, hidden flags,
-// and SVG attributes inside requestAnimationFrame with zero DOM teardown.
-const dashLiveJS = `
-(function () {
+  function setConnStatus(text) {
+    var el = document.getElementById("conn-lost-status");
+    if (el) el.textContent = text;
+  }
+  function markLost() {
+    if (lost) return;
+    lost = true;
+    document.body.classList.add("dash-lost");
+    var o = document.getElementById("conn-lost");
+    if (o) o.hidden = false;
+    setConnStatus("Waiting for the dashboard server…");
+  }
+  function scheduleProbe(ms) {
+    clearTimeout(probeTimer);
+    probeTimer = setTimeout(probeHealth, ms);
+  }
+  function probeHealth() {
+    if (inflight) return;
+    inflight = true;
+    var ctl = new AbortController();
+    var to = setTimeout(function () { ctl.abort(); }, TIMEOUT_MS);
+    fetch("/api/health", { cache: "no-store", signal: ctl.signal })
+      .then(function (r) {
+        if (!r.ok) throw new Error("status " + r.status);
+        fails = 0;
+        if (lost) {
+          setConnStatus("Dashboard is back. Reloading…");
+          location.reload();
+        }
+      })
+      .catch(function () {
+        fails++;
+        if (fails >= FAILS_TO_LOST) markLost();
+        scheduleProbe(lost ? PROBE_MS : RETRY_MS);
+      })
+      .then(function () {
+        clearTimeout(to);
+        inflight = false;
+      });
+  }
+  function checkConn() {
+    if (!lost) scheduleProbe(0);
+  }
+
+  // --- In-place JSON-diff SSE client ---
   var tEls = {}, cEls = {}, hEls = {}, aEls = {};
-  var telES = null, telURL = "", canES = null, cellES = null;
+  var telES = null, telURL = "", canES = null, canURL = "", cellES = null;
   var pending = null, rafId = 0;
 
   function reindex() {
@@ -442,7 +393,8 @@ const dashLiveJS = `
   function syncTelemetry() {
     var vEl = document.querySelector("#app-view [data-live-view]");
     var view = vEl ? vEl.getAttribute("data-live-view") : "topbar";
-    var seq = vEl ? vEl.getAttribute("data-live-seq") : (document.querySelector("header[data-live-seq]") ? document.querySelector("header[data-live-seq]").getAttribute("data-live-seq") : "");
+    var seqEl = vEl || document.querySelector("header[data-live-seq]");
+    var seq = seqEl ? seqEl.getAttribute("data-live-seq") : "";
     var url = "/events/telemetry?view=" + encodeURIComponent(view) + (seq ? "&seq=" + encodeURIComponent(seq) : "");
     if (telES && telURL === url) return;
     if (telES) { telES.close(); telES = null; }
@@ -451,9 +403,7 @@ const dashLiveJS = `
     telES.addEventListener("p", function (e) {
       try { queuePatch(JSON.parse(e.data)); } catch (_) {}
     });
-    telES.onerror = function () {
-      if (window.__dashCheckConn) window.__dashCheckConn();
-    };
+    telES.onerror = checkConn;
   }
 
   function applyCAN(d) {
@@ -502,22 +452,44 @@ const dashLiveJS = `
   function syncCAN() {
     var el = document.getElementById("can-live");
     var total = el ? el.getAttribute("data-can-total") : null;
+    var url = total === null ? "" : "/events/can?total=" + encodeURIComponent(total);
+    if (url === canURL && (url === "" || canES)) return;
     if (canES) { canES.close(); canES = null; }
-    if (total === null) return;
-    canES = new EventSource("/events/can?total=" + encodeURIComponent(total));
+    canURL = url;
+    if (!url) return;
+    canES = new EventSource(url);
     canES.addEventListener("can", function (e) {
       try { applyCAN(JSON.parse(e.data)); } catch (_) {}
     });
-    canES.onerror = function () {
-      if (window.__dashCheckConn) window.__dashCheckConn();
-    };
+    canES.onerror = checkConn;
   }
+
+  // --- Floating #cell-pop positioning & SSE ---
+  var anchorRect = null;
 
   function closeCellSSE() {
     if (cellES) { cellES.close(); cellES = null; }
   }
-  window.__dashCloseCellSSE = closeCellSSE;
-
+  function closePop() {
+    anchorRect = null;
+    closeCellSSE();
+    var p = document.getElementById("cell-pop");
+    if (!p) return;
+    p.hidden = true;
+    p.innerHTML = "";
+  }
+  function placePop(r) {
+    var p = document.getElementById("cell-pop");
+    if (!p || !r) return;
+    p.hidden = false;
+    var left = r.right + 8, top = r.top;
+    if (left + p.offsetWidth > window.innerWidth - 8) left = r.left - p.offsetWidth - 8;
+    if (left < 8) left = 8;
+    if (top + p.offsetHeight > window.innerHeight - 8) top = window.innerHeight - p.offsetHeight - 8;
+    if (top < 8) top = 8;
+    p.style.left = left + "px";
+    p.style.top = top + "px";
+  }
   function syncCellPopup() {
     closeCellSSE();
     var card = document.querySelector("#cell-pop .cell-pop-card[data-cell-id]");
@@ -537,25 +509,38 @@ const dashLiveJS = `
     });
   }
 
+  document.addEventListener("click", function (e) {
+    if (e.target.closest("#cell-pop [data-close]")) { closePop(); return; }
+    if (e.target.closest("#cell-pop")) return;
+    var cell = e.target.closest(".cell[data-id]");
+    if (cell) { anchorRect = cell.getBoundingClientRect(); return; }
+    closePop();
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") closePop();
+  });
   document.body.addEventListener("htmx:afterSwap", function (e) {
     var tid = e.detail.target ? e.detail.target.id : "";
     if (tid === "app-view") {
-      closeCellSSE();
+      closePop();
       reindex();
       syncTelemetry();
       syncCAN();
     } else if (tid === "cells-card") {
       reindex();
-    } else if (tid === "can-live" || (e.detail.elt && e.detail.elt.id === "can-live")) {
-      syncCAN();
     } else if (tid === "cell-pop") {
+      if (anchorRect) placePop(anchorRect);
       syncCellPopup();
     }
   });
-  document.body.addEventListener("htmx:afterSettle", function () {
-    var el = document.getElementById("can-live");
-    if (el && el.getAttribute("data-can-total") !== null && !canES) syncCAN();
-    if (!el && canES) { canES.close(); canES = null; }
+  document.body.addEventListener("htmx:afterSettle", syncCAN);
+  document.body.addEventListener("htmx:sendError", checkConn);
+  document.body.addEventListener("htmx:beforeRequest", function (e) {
+    if (lost) e.preventDefault();
+  });
+  window.addEventListener("offline", checkConn);
+  window.addEventListener("pageshow", function (e) {
+    if (e.persisted) scheduleProbe(0);
   });
   window.addEventListener("beforeunload", function () {
     if (telES) telES.close();
@@ -566,69 +551,6 @@ const dashLiveJS = `
   reindex();
   syncTelemetry();
   syncCAN();
-})();
-`
-
-// Watches the dashboard server via SSE / HTMX transport errors. No timer runs
-// while healthy; once a stream or request errors, probes /api/health to show
-// #conn-lost and reloads as soon as the server comes back.
-const connWatchJS = `
-(function () {
-  var PROBE_MS = 1000, RETRY_MS = 600, TIMEOUT_MS = 1500, FAILS_TO_LOST = 2;
-  var fails = 0, lost = false, timer = null, inflight = false;
-  function overlay() { return document.getElementById("conn-lost"); }
-  function setStatus(text) {
-    var el = document.getElementById("conn-lost-status");
-    if (el) el.textContent = text;
-  }
-  function markLost() {
-    if (lost) return;
-    lost = true;
-    document.body.classList.add("dash-lost");
-    var o = overlay();
-    if (o) o.hidden = false;
-    setStatus("Waiting for the dashboard server…");
-  }
-  function schedule(ms) {
-    clearTimeout(timer);
-    timer = setTimeout(probe, ms);
-  }
-  function probe() {
-    if (inflight) return;
-    inflight = true;
-    var ctl = new AbortController();
-    var to = setTimeout(function () { ctl.abort(); }, TIMEOUT_MS);
-    fetch("/api/health", { cache: "no-store", signal: ctl.signal })
-      .then(function (r) {
-        if (!r.ok) throw new Error("status " + r.status);
-        fails = 0;
-        if (lost) {
-          setStatus("Dashboard is back. Reloading…");
-          location.reload();
-        }
-      })
-      .catch(function () {
-        fails++;
-        if (fails >= FAILS_TO_LOST) markLost();
-        schedule(lost ? PROBE_MS : RETRY_MS);
-      })
-      .then(function () {
-        clearTimeout(to);
-        inflight = false;
-      });
-  }
-  function checkSoon() {
-    if (!lost) schedule(0);
-  }
-  window.__dashCheckConn = checkSoon;
-  document.body.addEventListener("htmx:sendError", checkSoon);
-  document.body.addEventListener("htmx:beforeRequest", function (e) {
-    if (lost) e.preventDefault();
-  });
-  window.addEventListener("offline", checkSoon);
-  window.addEventListener("pageshow", function (e) {
-    if (e.persisted) schedule(0);
-  });
 })();
 `
 
@@ -692,9 +614,7 @@ func pageShell(title, active, theme string, snap state.Snapshot, view Node) Node
 					P(ID("conn-lost-status"), Class("conn-lost-status"), Text("Waiting for the dashboard server…")),
 				),
 			),
-			Script(Raw(cellPopupGlueJS)),
-			Script(Raw(connWatchJS)),
-			Script(Raw(dashLiveJS)),
+			Script(Raw(dashClientJS)),
 		),
 	)
 }
