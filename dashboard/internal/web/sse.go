@@ -2,614 +2,155 @@ package web
 
 import (
 	"bufio"
-	"encoding/json"
 	"fmt"
-	"math"
-	"net/http"
-	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-
-	"github.com/sfeldma/ih-53-ev/dashboard/internal/state"
 )
 
-const (
-	sseRetryMS   = 2000
-	sseKeepalive = 15 * time.Second
-	staleSlack   = 15 * time.Millisecond
-)
+const uiTick = 500 * time.Millisecond
 
-type sseSection struct {
-	kinds    state.ChangeKind
-	minGap   time.Duration
-	apply    func(*patchBuilder, state.Snapshot)
-	lastSent time.Time
-	dirty    bool
+type sseEvent struct {
+	name string
+	data string
 }
 
-func (s *Server) handleEventsTelemetry(c *fiber.Ctx) error {
-	isDash := c.Query("view") == "dash"
-	want := state.ChangeOrion | state.ChangeCharger | state.ChangeHyper | state.ChangeGPS
-	sections := []sseSection{
-		{kinds: want, apply: applyTopbar},
-		{kinds: state.ChangeOrion | state.ChangeCharger | state.ChangeHyper, apply: applyFaults},
+type client struct {
+	tab  string
+	w    *bufio.Writer
+	mu   sync.Mutex
+	done chan struct{}
+}
+
+func (c *client) sendEvents(events []sseEvent) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, event := range events {
+		if err := writeSSE(c.w, event.name, event.data); err != nil {
+			c.close()
+			return err
+		}
 	}
-	if isDash {
-		want |= state.ChangeCells
-		sections = append(sections,
-			sseSection{kinds: state.ChangeOrion, minGap: 100 * time.Millisecond, apply: applyPowerRail},
-			sseSection{kinds: state.ChangeOrion | state.ChangeHyper | state.ChangeGPS, minGap: 100 * time.Millisecond, apply: applyDrive},
-			sseSection{kinds: state.ChangeOrion | state.ChangeCharger, minGap: 100 * time.Millisecond, apply: applySOC},
-			sseSection{kinds: state.ChangeOrion | state.ChangeCharger | state.ChangeHyper | state.ChangeGPS, minGap: 100 * time.Millisecond, apply: applyEnergy},
-			sseSection{kinds: state.ChangeHyper, minGap: 250 * time.Millisecond, apply: applyMotor},
-			sseSection{kinds: state.ChangeOrion, minGap: 250 * time.Millisecond, apply: applyBMS},
-			sseSection{kinds: state.ChangeOrion, minGap: 250 * time.Millisecond, apply: applyRelays},
-			sseSection{kinds: state.ChangeOrion | state.ChangeCharger, minGap: 250 * time.Millisecond, apply: applyCharge},
-			sseSection{kinds: state.ChangeCells | state.ChangeOrion, minGap: 250 * time.Millisecond, apply: applyCells},
-			sseSection{kinds: state.ChangeOrion, minGap: 250 * time.Millisecond, apply: applyPack},
-		)
+	if err := c.w.Flush(); err != nil {
+		c.close()
+		return err
 	}
-
-	clientSeq, hasSeq := parseUintQuery(c, "seq")
-	setSSEHeaders(c)
-	c.Context().SetBodyStreamWriter(func(w *bufio.Writer) {
-		sub, unsub := s.State.Subscribe(want)
-		defer unsub()
-
-		if _, err := fmt.Fprintf(w, "retry: %d\n\n", sseRetryMS); err != nil {
-			return
-		}
-
-		prev := newTelemetryState()
-		now := time.Now()
-		snap := s.State.Snapshot()
-		syncAll := !hasSeq || clientSeq != snap.Seq
-		if syncAll {
-			var patch telemetryPatch
-			b := patchBuilder{prev: prev, patch: &patch, emit: true, force: true}
-			for i := range sections {
-				sections[i].apply(&b, snap)
-				sections[i].lastSent = now
-			}
-			if !patch.empty() {
-				if err := writeSSEJSON(w, "p", &patch); err != nil {
-					return
-				}
-			}
-		} else {
-			b := patchBuilder{prev: prev}
-			for i := range sections {
-				sections[i].apply(&b, snap)
-			}
-		}
-		if err := w.Flush(); err != nil {
-			return
-		}
-
-		lastStale, nextStale := staleState(snap, now, want, -1)
-
-		keepalive := time.NewTicker(sseKeepalive)
-		defer keepalive.Stop()
-
-		var staleT, flushT *time.Timer
-		defer func() {
-			stopTimer(staleT)
-			stopTimer(flushT)
-		}()
-
-		staleT = armDeadline(staleT, nextStale, staleSlack)
-
-		flushDirty := func(now time.Time, snap state.Snapshot) (time.Time, error) {
-			var nextFlush time.Time
-			var patch telemetryPatch
-			b := patchBuilder{prev: prev, patch: &patch, emit: true}
-			var ran []int
-			for i := range sections {
-				sec := &sections[i]
-				if !sec.dirty {
-					continue
-				}
-				if sec.minGap > 0 && !sec.lastSent.IsZero() {
-					if due := sec.lastSent.Add(sec.minGap); now.Before(due) {
-						if nextFlush.IsZero() || due.Before(nextFlush) {
-							nextFlush = due
-						}
-						continue
-					}
-				}
-				sec.dirty = false
-				sec.apply(&b, snap)
-				ran = append(ran, i)
-			}
-			if !patch.empty() {
-				for _, i := range ran {
-					sections[i].lastSent = now
-				}
-				if err := writeSSEJSON(w, "p", &patch); err != nil {
-					return time.Time{}, err
-				}
-				if err := w.Flush(); err != nil {
-					return time.Time{}, err
-				}
-			}
-			return nextFlush, nil
-		}
-
-		markDirty := func(kinds state.ChangeKind) {
-			for i := range sections {
-				if sections[i].kinds&kinds != 0 {
-					sections[i].dirty = true
-				}
-			}
-		}
-
-		for {
-			select {
-			case <-s.done:
-				return
-			case <-sub.Ready():
-				kinds := sub.Drain()
-				if kinds == 0 {
-					continue
-				}
-				markDirty(kinds)
-				now := time.Now()
-				snap := s.State.Snapshot()
-				nextFlush, err := flushDirty(now, snap)
-				if err != nil {
-					return
-				}
-				flushT = armDeadline(flushT, nextFlush, time.Millisecond)
-				lastStale, nextStale = staleState(snap, now, want, -1)
-				staleT = armDeadline(staleT, nextStale, staleSlack)
-			case <-timerC(flushT):
-				flushT = nil
-				now := time.Now()
-				snap := s.State.Snapshot()
-				nextFlush, err := flushDirty(now, snap)
-				if err != nil {
-					return
-				}
-				flushT = armDeadline(flushT, nextFlush, time.Millisecond)
-			case <-timerC(staleT):
-				staleT = nil
-				now := time.Now()
-				snap := s.State.Snapshot()
-				newStale, newNext := staleState(snap, now, want, -1)
-				if changed := staleDiffKinds(lastStale, newStale); changed != 0 {
-					lastStale = newStale
-					markDirty(changed)
-					nextFlush, err := flushDirty(now, snap)
-					if err != nil {
-						return
-					}
-					flushT = armDeadline(flushT, nextFlush, time.Millisecond)
-				}
-				staleT = armDeadline(staleT, newNext, staleSlack)
-			case <-keepalive.C:
-				if !writeKeepalive(w) {
-					return
-				}
-			}
-		}
-	})
 	return nil
 }
 
-func (s *Server) handleEventsCell(c *fiber.Ctx) error {
-	idx, err := strconv.Atoi(c.Params("id"))
-	if err != nil || idx < 0 || idx >= 120 {
-		return c.Status(http.StatusBadRequest).SendString("invalid cell id")
+func (c *client) close() {
+	select {
+	case <-c.done:
+	default:
+		close(c.done)
 	}
-	clientSeq, hasSeq := parseUintQuery(c, "seq")
-	setSSEHeaders(c)
-	c.Context().SetBodyStreamWriter(func(w *bufio.Writer) {
-		sub, unsub := s.State.Subscribe(state.ChangeCells)
-		defer unsub()
-
-		if _, err := fmt.Fprintf(w, "retry: %d\n\n", sseRetryMS); err != nil {
-			return
-		}
-
-		now := time.Now()
-		snap := s.State.Snapshot()
-		last := computeCellPopup(snap, idx)
-		var lastSent time.Time
-		if !hasSeq || clientSeq != snap.Seq {
-			if err := writeSSEJSON(w, "c", &last); err != nil {
-				return
-			}
-			lastSent = now
-		}
-		if err := w.Flush(); err != nil {
-			return
-		}
-
-		const minGap = 250 * time.Millisecond
-		lastStale, nextStale := staleState(snap, now, state.ChangeCells, idx)
-		keepalive := time.NewTicker(sseKeepalive)
-		defer keepalive.Stop()
-
-		var staleT, flushT *time.Timer
-		defer func() {
-			stopTimer(staleT)
-			stopTimer(flushT)
-		}()
-
-		staleT = armDeadline(staleT, nextStale, staleSlack)
-
-		dirty := false
-		push := func(now time.Time, snap state.Snapshot) bool {
-			if !lastSent.IsZero() {
-				if due := lastSent.Add(minGap); now.Before(due) {
-					flushT = resetTimer(flushT, due.Sub(now))
-					return true
-				}
-			}
-			dirty = false
-			stopTimer(flushT)
-			flushT = nil
-			cur := computeCellPopup(snap, idx)
-			if cur == last {
-				return true
-			}
-			last = cur
-			lastSent = now
-			if err := writeSSEJSON(w, "c", &cur); err != nil {
-				return false
-			}
-			return w.Flush() == nil
-		}
-
-		for {
-			select {
-			case <-s.done:
-				return
-			case <-sub.Ready():
-				if sub.Drain() == 0 {
-					continue
-				}
-				dirty = true
-				now := time.Now()
-				snap := s.State.Snapshot()
-				if !push(now, snap) {
-					return
-				}
-				lastStale, nextStale = staleState(snap, now, state.ChangeCells, idx)
-				staleT = armDeadline(staleT, nextStale, staleSlack)
-			case <-timerC(flushT):
-				flushT = nil
-				if dirty {
-					if !push(time.Now(), s.State.Snapshot()) {
-						return
-					}
-				}
-			case <-timerC(staleT):
-				staleT = nil
-				now := time.Now()
-				snap := s.State.Snapshot()
-				newStale, newNext := staleState(snap, now, state.ChangeCells, idx)
-				if staleDiffKinds(lastStale, newStale) != 0 {
-					lastStale = newStale
-					dirty = true
-					if !push(now, snap) {
-						return
-					}
-				}
-				staleT = armDeadline(staleT, newNext, staleSlack)
-			case <-keepalive.C:
-				if !writeKeepalive(w) {
-					return
-				}
-			}
-		}
-	})
-	return nil
 }
 
-type canEventPayload struct {
-	Sub  string      `json:"sub,omitempty"`
-	Rows [][2]string `json:"rows,omitempty"`
-}
-
-func (s *Server) buildCANRows(frames []state.CANFrame) [][2]string {
-	rows := make([][2]string, len(frames))
-	for i, f := range frames {
-		dec := s.CANMap.Describe(f.ID, f.Ext, f.Data[:f.Len])
-		if dec == "" {
-			dec = "—"
-		}
-		rows[i] = [2]string{formatCANLine(f), dec}
-	}
-	return rows
-}
-
-func (s *Server) handleEventsCAN(c *fiber.Ctx) error {
-	clientTotal, hasTotal := parseUintQuery(c, "total")
-	setSSEHeaders(c)
-	c.Context().SetBodyStreamWriter(func(w *bufio.Writer) {
-		sub, unsub := s.State.Subscribe(state.ChangeCAN)
-		defer unsub()
-
-		if _, err := fmt.Fprintf(w, "retry: %d\n\n", sseRetryMS); err != nil {
-			return
-		}
-
-		frames, total, hz := s.State.CANDump()
-		lastTotal := total
-		lastHz := int(math.Round(hz))
-		var lastSent time.Time
-		if !hasTotal || clientTotal != total {
-			p := canEventPayload{
-				Sub:  canStatusText(frames, total, hz, true),
-				Rows: s.buildCANRows(frames),
-			}
-			if err := writeSSEJSON(w, "can", &p); err != nil {
-				return
-			}
-			lastSent = time.Now()
-		}
-		if err := w.Flush(); err != nil {
-			return
-		}
-
-		const minGap = 250 * time.Millisecond
-		keepalive := time.NewTicker(sseKeepalive)
-		defer keepalive.Stop()
-
-		var flushT, decayT *time.Timer
-		defer func() {
-			stopTimer(flushT)
-			stopTimer(decayT)
-		}()
-
-		armDecay := func(frames []state.CANFrame, hz float64) {
-			if hz == 0 || len(frames) == 0 {
-				stopTimer(decayT)
-				decayT = nil
-				return
-			}
-			wait := time.Until(frames[0].At.Add(time.Second + staleSlack))
-			if wait < staleSlack {
-				wait = staleSlack
-			}
-			decayT = resetTimer(decayT, wait)
-		}
-		armDecay(frames, hz)
-
-		dirty := false
-		push := func(now time.Time) bool {
-			if !lastSent.IsZero() {
-				if due := lastSent.Add(minGap); now.Before(due) {
-					flushT = resetTimer(flushT, due.Sub(now))
-					return true
-				}
-			}
-			dirty = false
-			stopTimer(flushT)
-			flushT = nil
-
-			frames, total, hz := s.State.CANDump()
-			armDecay(frames, hz)
-			curHz := int(math.Round(hz))
-			framesChanged := total != lastTotal
-			subChanged := framesChanged || curHz != lastHz
-			if !subChanged && !framesChanged {
-				return true
-			}
-			var p canEventPayload
-			if subChanged {
-				p.Sub = canStatusText(frames, total, hz, true)
-				lastHz = curHz
-			}
-			if framesChanged {
-				p.Rows = s.buildCANRows(frames)
-				lastTotal = total
-			}
-			lastSent = now
-			if err := writeSSEJSON(w, "can", &p); err != nil {
-				return false
-			}
-			return w.Flush() == nil
-		}
-
-		for {
-			select {
-			case <-s.done:
-				return
-			case <-sub.Ready():
-				if sub.Drain() == 0 {
-					continue
-				}
-				dirty = true
-				if !push(time.Now()) {
-					return
-				}
-			case <-timerC(flushT):
-				flushT = nil
-				if dirty {
-					if !push(time.Now()) {
-						return
-					}
-				}
-			case <-timerC(decayT):
-				decayT = nil
-				dirty = true
-				if !push(time.Now()) {
-					return
-				}
-			case <-keepalive.C:
-				if !writeKeepalive(w) {
-					return
-				}
-			}
-		}
-	})
-	return nil
-}
-
-func setSSEHeaders(c *fiber.Ctx) {
-	c.Set("Content-Type", "text/event-stream; charset=utf-8")
-	c.Set("Cache-Control", "no-cache, no-store")
-	c.Set("Connection", "keep-alive")
-	c.Set("X-Accel-Buffering", "no")
-}
-
-func parseUintQuery(c *fiber.Ctx, key string) (uint64, bool) {
-	raw := c.Query(key)
-	if raw == "" {
-		return 0, false
-	}
-	v, err := strconv.ParseUint(raw, 10, 64)
-	if err != nil {
-		return 0, false
-	}
-	return v, true
-}
-
-func writeSSEJSON(w *bufio.Writer, event string, v any) error {
-	raw, err := json.Marshal(v)
-	if err != nil {
+func writeSSE(w *bufio.Writer, name, data string) error {
+	if _, err := fmt.Fprintf(w, "event: %s\n", name); err != nil {
 		return err
 	}
-	if _, err := w.WriteString("event: "); err != nil {
-		return err
+	for _, line := range strings.Split(data, "\n") {
+		if _, err := fmt.Fprintf(w, "data: %s\n", line); err != nil {
+			return err
+		}
 	}
-	if _, err := w.WriteString(event); err != nil {
-		return err
-	}
-	if _, err := w.WriteString("\ndata: "); err != nil {
-		return err
-	}
-	if _, err := w.Write(raw); err != nil {
-		return err
-	}
-	_, err = w.WriteString("\n\n")
+	_, err := fmt.Fprint(w, "\n")
 	return err
 }
 
-// staleState records which currently-fresh sources match want (1 bit each) and
-// returns the earliest upcoming stale deadline so an idle stream only wakes
-// when a source can actually transition to stale.
-func staleState(snap state.Snapshot, now time.Time, want state.ChangeKind, cellOnly int) (flags [2]uint64, next time.Time) {
-	check := func(bit uint, seen time.Time, timeout time.Duration) {
-		if seen.IsZero() {
-			return
-		}
-		exp := seen.Add(timeout)
-		if !exp.After(now) {
-			return
-		}
-		if bit < 64 {
-			flags[0] |= 1 << bit
-		} else if bit < 128 {
-			flags[1] |= 1 << (bit - 64)
-		}
-		if next.IsZero() || exp.Before(next) {
-			next = exp
-		}
-	}
-	if want&state.ChangeOrion != 0 {
-		check(0, snap.Orion.SeenAt, state.OrionStale)
-		check(1, snap.Orion.PackSeenAt, state.OrionStale)
-		check(2, snap.Orion.J1772SeenAt, state.OrionStale)
-		check(3, snap.Orion.FaultsSeenAt, state.OrionStale)
-	}
-	if want&state.ChangeCharger != 0 {
-		check(4, snap.Charger.SeenAt, state.ChargerStale)
-	}
-	if want&state.ChangeHyper != 0 {
-		check(5, snap.Hyper.SeenAt, state.HyperStale)
-	}
-	if want&state.ChangeGPS != 0 {
-		check(6, snap.GPS.SeenAt, state.GPSStale)
-	}
-	if want&state.ChangeCells != 0 {
-		if cellOnly >= 0 {
-			if cellOnly < len(snap.Orion.Cells) && cellOnly < 120 {
-				check(7+uint(cellOnly), snap.Orion.Cells[cellOnly].SeenAt, state.CellStale)
-			}
-		} else {
-			for i, cell := range snap.Orion.Cells {
-				if i >= 120 {
-					break
-				}
-				check(7+uint(i), cell.SeenAt, state.CellStale)
-			}
-		}
-	}
-	return flags, next
+type hub struct {
+	mu      sync.Mutex
+	clients []*client
+	shown   View
 }
 
-func staleDiffKinds(prev, cur [2]uint64) state.ChangeKind {
-	d0 := prev[0] ^ cur[0]
-	d1 := prev[1] ^ cur[1]
-	var kind state.ChangeKind
-	if d0&0x0F != 0 {
-		kind |= state.ChangeOrion
-	}
-	if d0&(1<<4) != 0 {
-		kind |= state.ChangeCharger
-	}
-	if d0&(1<<5) != 0 {
-		kind |= state.ChangeHyper
-	}
-	if d0&(1<<6) != 0 {
-		kind |= state.ChangeGPS
-	}
-	if (d0&^0x7F) != 0 || d1 != 0 {
-		kind |= state.ChangeCells
-	}
-	return kind
+func newHub() *hub {
+	return &hub{shown: unshownView()}
 }
 
-func writeKeepalive(w *bufio.Writer) bool {
-	if _, err := w.WriteString(": keepalive\n\n"); err != nil {
-		return false
-	}
-	return w.Flush() == nil
+func (h *hub) add(c *client) {
+	h.mu.Lock()
+	h.clients = append(h.clients, c)
+	h.mu.Unlock()
 }
 
-func timerC(t *time.Timer) <-chan time.Time {
-	if t == nil {
-		return nil
+func (h *hub) remove(c *client) {
+	h.mu.Lock()
+	out := h.clients[:0]
+	for _, x := range h.clients {
+		if x != c {
+			out = append(out, x)
+		}
 	}
-	return t.C
+	h.clients = out
+	h.mu.Unlock()
 }
 
-func armDeadline(t *time.Timer, next time.Time, minWait time.Duration) *time.Timer {
-	if next.IsZero() {
-		stopTimer(t)
-		return nil
+func (h *hub) remember(curr View) {
+	h.mu.Lock()
+	if h.shown.canN < 0 {
+		h.shown = curr
 	}
-	wait := time.Until(next)
-	if minWait == staleSlack {
-		wait += staleSlack
-	}
-	if wait < minWait {
-		wait = minWait
-	}
-	return resetTimer(t, wait)
+	h.mu.Unlock()
 }
 
-func stopTimer(t *time.Timer) {
-	if t == nil {
-		return
+func (h *hub) notify(curr View) {
+	h.mu.Lock()
+	prev := h.shown
+	clients := append([]*client(nil), h.clients...)
+	h.mu.Unlock()
+
+	for _, c := range clients {
+		events := updateTab(c.tab, prev, curr)
+		if len(events) == 0 {
+			continue
+		}
+		if err := c.sendEvents(events); err != nil {
+			h.remove(c)
+		}
 	}
-	if !t.Stop() {
+
+	h.mu.Lock()
+	h.shown = curr
+	h.mu.Unlock()
+}
+
+func (s *Server) uiLoop() {
+	ticker := time.NewTicker(uiTick)
+	defer ticker.Stop()
+	for {
 		select {
-		case <-t.C:
-		default:
+		case <-s.done:
+			return
+		case <-ticker.C:
+			s.hub.notify(s.currentView())
 		}
 	}
 }
 
-func resetTimer(t *time.Timer, d time.Duration) *time.Timer {
-	if t == nil {
-		return time.NewTimer(d)
+func (s *Server) handleSSE(tab string) fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		c.Set("Content-Type", "text/event-stream; charset=utf-8")
+		c.Set("Cache-Control", "no-cache, no-store")
+		c.Set("Connection", "keep-alive")
+		c.Set("X-Accel-Buffering", "no")
+		c.Context().SetBodyStreamWriter(func(w *bufio.Writer) {
+			cl := &client{tab: tab, w: w, done: make(chan struct{})}
+			s.hub.add(cl)
+			defer s.hub.remove(cl)
+			curr := s.currentView()
+			if err := cl.sendEvents(updateTab(tab, unshownView(), curr)); err != nil {
+				return
+			}
+			s.hub.remember(curr)
+			select {
+			case <-cl.done:
+			case <-s.done:
+			}
+		})
+		return nil
 	}
-	stopTimer(t)
-	t.Reset(d)
-	return t
 }

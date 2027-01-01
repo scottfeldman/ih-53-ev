@@ -118,8 +118,10 @@ func computePowerRail(s state.Snapshot) powerRailView {
 // PowerRail renders the Tesla-style vertical discharging/charging power bar on the left edge.
 // Centerline is 0 kW; discharge grows upward (white -> amber near DCL), charge/regen grows downward (green).
 func PowerRail(s state.Snapshot) Node {
-	v := computePowerRail(s)
+	return renderPowerRail(computePowerRail(s))
+}
 
+func renderPowerRail(v powerRailView) Node {
 	var svg strings.Builder
 	svg.WriteString(`<svg class="rail-svg" viewBox="0 0 64 600" preserveAspectRatio="none" aria-label="Power meter">`)
 	// Track background
@@ -132,9 +134,9 @@ func PowerRail(s state.Snapshot) Node {
 	svg.WriteString(`<line x1="14" y1="24" x2="50" y2="24" stroke="var(--muted)" stroke-width="2" stroke-linecap="round"/>`)
 	svg.WriteString(`<line x1="14" y1="576" x2="50" y2="576" stroke="var(--pwr-chg)" stroke-width="2" stroke-linecap="round" opacity="0.65"/>`)
 	// Active discharge bar (up from center)
-	fmt.Fprintf(&svg, `<rect data-a="rail.dis" x="26" y="%s" width="12" height="%s" rx="4" fill="%s"/>`, v.disY, v.disH, v.disColor)
+	fmt.Fprintf(&svg, `<rect x="26" y="%s" width="12" height="%s" rx="4" fill="%s"/>`, v.disY, v.disH, v.disColor)
 	// Active charge/regen bar (down from center)
-	fmt.Fprintf(&svg, `<rect data-a="rail.chg" x="26" y="300.0" width="12" height="%s" rx="4" fill="var(--pwr-chg)"/>`, v.chgH)
+	fmt.Fprintf(&svg, `<rect x="26" y="300.0" width="12" height="%s" rx="4" fill="var(--pwr-chg)"/>`, v.chgH)
 	// Zero centerline
 	svg.WriteString(`<line x1="10" y1="300" x2="54" y2="300" stroke="var(--text)" stroke-width="2.5" stroke-linecap="round"/>`)
 	svg.WriteString(`</svg>`)
@@ -142,15 +144,15 @@ func PowerRail(s state.Snapshot) Node {
 	return Div(Class("rail-inner"),
 		Div(Class("rail-head"),
 			Div(Class("rail-tag"), Text("DIS")),
-			Div(Class("rail-lim"), Attr("data-t", "rail.dcl"), Text(v.dclLabel)),
+			Div(Class("rail-lim"), Text(v.dclLabel)),
 		),
 		Div(Class("rail-track"), Raw(svg.String())),
 		Div(Class("rail-foot"),
-			Div(Class("rail-lim chg"), Attr("data-t", "rail.ccl"), Text(v.cclLabel)),
+			Div(Class("rail-lim chg"), Text(v.cclLabel)),
 			Div(Class("rail-tag chg"), Text("CHG")),
-			Div(Class(v.kwCls), Attr("data-t", "rail.kw"), Attr("data-c", "rail.kw"), Text(v.kwText)),
+			Div(Class(v.kwCls), Text(v.kwText)),
 			Div(Class("rail-unit"), Text("kW")),
-			Div(Class("rail-amp"), Attr("data-t", "rail.amp"), Text(v.ampText)),
+			Div(Class("rail-amp"), Text(v.ampText)),
 		),
 	)
 }
@@ -231,12 +233,15 @@ func computeRPMGauge(s state.Snapshot) rpmGaugeView {
 
 // RPMGaugeSVG renders a Tesla-inspired clean 240-degree SVG motor RPM arc gauge (0-6000 RPM).
 func RPMGaugeSVG(s state.Snapshot) Node {
+	return renderRPMGauge(computeRPMGauge(s))
+}
+
+func renderRPMGauge(v rpmGaugeView) Node {
 	const maxRPM = 6000.0
 	const cx, cy, r = 135.0, 134.0, 98.0
 	const startDeg = 160.0 // lower-left
 	const sweepDeg = 220.0 // clockwise to 380° (lower-right)
 
-	v := computeRPMGauge(s)
 	bgPath := arcPath(cx, cy, r, startDeg, startDeg+sweepDeg)
 	redStart := startDeg + sweepDeg*(5000.0/maxRPM)
 	redPath := arcPath(cx, cy, r, redStart, startDeg+sweepDeg)
@@ -245,7 +250,7 @@ func RPMGaugeSVG(s state.Snapshot) Node {
 	svg.WriteString(`<svg class="rpm-svg" viewBox="0 0 270 218" aria-label="Motor RPM gauge">`)
 	fmt.Fprintf(&svg, `<path d="%s" fill="none" stroke="var(--track)" stroke-width="14" stroke-linecap="round"/>`, bgPath)
 	fmt.Fprintf(&svg, `<path d="%s" fill="none" stroke="var(--fault)" stroke-width="14" stroke-linecap="round" opacity="0.28"/>`, redPath)
-	fmt.Fprintf(&svg, `<path data-a="rpm.arc" d="%s" fill="none" stroke="%s" stroke-width="14" stroke-linecap="round" visibility="%s"/>`, v.arcD, v.arcColor, v.arcVis)
+	fmt.Fprintf(&svg, `<path d="%s" fill="none" stroke="%s" stroke-width="14" stroke-linecap="round" visibility="%s"/>`, v.arcD, v.arcColor, v.arcVis)
 
 	// Major ticks 0..6 (×1000)
 	for i := 0; i <= 6; i++ {
@@ -265,13 +270,13 @@ func RPMGaugeSVG(s state.Snapshot) Node {
 		fmt.Fprintf(&svg, `<text x="%.1f" y="%.1f" text-anchor="middle" fill="%s" font-size="13" font-weight="700">%d</text>`, tx, ty, stroke, i)
 	}
 
-	fmt.Fprintf(&svg, `<text data-t="rpm.val" data-a="rpm.val" x="%.1f" y="132" text-anchor="middle" fill="%s" font-size="42" font-weight="700" class="tnum">%s</text>`, cx, v.valFill, v.valText)
-	fmt.Fprintf(&svg, `<text data-t="rpm.sub" x="%.1f" y="154" text-anchor="middle" fill="var(--muted)" font-size="11" font-weight="700" letter-spacing="1">%s</text>`, cx, v.subText)
+	fmt.Fprintf(&svg, `<text x="%.1f" y="132" text-anchor="middle" fill="%s" font-size="42" font-weight="700" class="tnum">%s</text>`, cx, v.valFill, v.valText)
+	fmt.Fprintf(&svg, `<text x="%.1f" y="154" text-anchor="middle" fill="var(--muted)" font-size="11" font-weight="700" letter-spacing="1">%s</text>`, cx, v.subText)
 
 	// Throttle bar along bottom of RPM dial
 	svg.WriteString(`<rect x="55" y="182" width="160" height="8" rx="4" fill="var(--track)"/>`)
-	fmt.Fprintf(&svg, `<rect data-a="rpm.thr" x="55" y="182" width="%s" height="8" rx="4" fill="var(--accent)" visibility="%s"/>`, v.thrW, v.thrVis)
-	fmt.Fprintf(&svg, `<text data-t="rpm.thrlbl" x="135" y="208" text-anchor="middle" fill="var(--muted)" font-size="12" font-weight="600">%s</text>`, v.thrLabel)
+	fmt.Fprintf(&svg, `<rect x="55" y="182" width="%s" height="8" rx="4" fill="var(--accent)" visibility="%s"/>`, v.thrW, v.thrVis)
+	fmt.Fprintf(&svg, `<text x="135" y="208" text-anchor="middle" fill="var(--muted)" font-size="12" font-weight="600">%s</text>`, v.thrLabel)
 	svg.WriteString(`</svg>`)
 
 	return Raw(svg.String())
@@ -323,7 +328,10 @@ func computeSOCBattery(pct float64, charging, stale bool) socBatteryView {
 
 // SOCBatterySVG renders a sleek horizontal Tesla-style battery graphic next to %SOC.
 func SOCBatterySVG(pct float64, charging, stale bool) Node {
-	v := computeSOCBattery(pct, charging, stale)
+	return renderSOCBattery(computeSOCBattery(pct, charging, stale))
+}
+
+func renderSOCBattery(v socBatteryView) Node {
 	var svg strings.Builder
 	svg.WriteString(`<svg class="batt-svg" viewBox="0 0 116 48" width="116" height="48" aria-label="Battery level">`)
 	// Outer shell
@@ -331,9 +339,9 @@ func SOCBatterySVG(pct float64, charging, stale bool) Node {
 	// Positive terminal cap
 	svg.WriteString(`<rect x="103" y="15" width="9" height="18" rx="3.5" fill="var(--border-hi)"/>`)
 	// Charge fill
-	fmt.Fprintf(&svg, `<rect data-a="soc.fill" x="8" y="10" width="%s" height="28" rx="6" fill="%s" visibility="%s"/>`, v.fillW, v.fillColor, v.fillVis)
+	fmt.Fprintf(&svg, `<rect x="8" y="10" width="%s" height="28" rx="6" fill="%s" visibility="%s"/>`, v.fillW, v.fillColor, v.fillVis)
 	// Charging bolt overlay (high-contrast at any SOC in both dark & light themes)
-	fmt.Fprintf(&svg, `<path data-a="soc.bolt" d="%s" fill="var(--text)" stroke="var(--bg)" stroke-width="1.5" stroke-linejoin="round"/>`, v.boltD)
+	fmt.Fprintf(&svg, `<path d="%s" fill="var(--text)" stroke="var(--bg)" stroke-width="1.5" stroke-linejoin="round"/>`, v.boltD)
 	svg.WriteString(`</svg>`)
 	return Raw(svg.String())
 }
@@ -620,20 +628,20 @@ func renderJ1772Diagram(d j1772Diag) Node {
 	for i, st := range d.Stages {
 		x := startX + i*(boxW+gap)
 		stroke, fill, dot := stageColors(st.Status)
-		fmt.Fprintf(&svg, `<rect data-a="j.box%d" x="%d" y="%d" width="%d" height="%d" rx="12" fill="%s" stroke="%s" stroke-width="2"/>`,
-			i, x, boxY, boxW, boxH, fill, stroke)
-		fmt.Fprintf(&svg, `<circle data-a="j.dot%d" cx="%d" cy="%d" r="5" fill="%s"/>`, i, x+16, boxY+20, dot)
+		fmt.Fprintf(&svg, `<rect x="%d" y="%d" width="%d" height="%d" rx="12" fill="%s" stroke="%s" stroke-width="2"/>`,
+			x, boxY, boxW, boxH, fill, stroke)
+		fmt.Fprintf(&svg, `<circle cx="%d" cy="%d" r="5" fill="%s"/>`, x+16, boxY+20, dot)
 		fmt.Fprintf(&svg, `<text x="%d" y="%d" fill="var(--muted)" font-size="11" font-weight="700" letter-spacing="0.6">%s</text>`,
 			x+28, boxY+24, xmlEsc(st.Name))
-		fmt.Fprintf(&svg, `<text data-t="j.det%d" x="%d" y="%d" text-anchor="middle" fill="var(--text)" font-size="14" font-weight="700" class="tnum">%s</text>`,
-			i, x+boxW/2, boxY+56, xmlEsc(st.Detail))
+		fmt.Fprintf(&svg, `<text x="%d" y="%d" text-anchor="middle" fill="var(--text)" font-size="14" font-weight="700" class="tnum">%s</text>`,
+			x+boxW/2, boxY+56, xmlEsc(st.Detail))
 		if i < 4 {
 			ax1 := x + boxW + 2
 			ax2 := x + boxW + gap - 4
 			ay := boxY + boxH/2
 			arrowStroke := j1772ArrowColor(st.Status, d.Stages[i+1].Status)
-			fmt.Fprintf(&svg, `<line data-a="j.ln%d" x1="%d" y1="%d" x2="%d" y2="%d" stroke="%s" stroke-width="2.5" stroke-linecap="round"/>`, i, ax1, ay, ax2-4, ay, arrowStroke)
-			fmt.Fprintf(&svg, `<path data-a="j.hd%d" d="M%d %d L%d %d L%d %d Z" fill="%s"/>`, i, ax2-5, ay-5, ax2+1, ay, ax2-5, ay+5, arrowStroke)
+			fmt.Fprintf(&svg, `<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="%s" stroke-width="2.5" stroke-linecap="round"/>`, ax1, ay, ax2-4, ay, arrowStroke)
+			fmt.Fprintf(&svg, `<path d="M%d %d L%d %d L%d %d Z" fill="%s"/>`, ax2-5, ay-5, ax2+1, ay, ax2-5, ay+5, arrowStroke)
 		}
 	}
 	svg.WriteString(`</svg>`)
@@ -652,15 +660,13 @@ func renderJ1772Diagram(d j1772Diag) Node {
 	steps := make([]Node, 0, len(stateLabels))
 	for _, sl := range stateLabels {
 		cls := j1772StepClass(d.PlugState, sl.n)
-		steps = append(steps, Span(Class(cls), Attr("data-c", fmt.Sprintf("j.s%d", sl.n)), Text(sl.text)))
+		steps = append(steps, Span(Class(cls), Text(sl.text)))
 	}
 
 	return Div(Class("j1772-wrap"),
 		Div(Class("j1772-steps"), Group(steps)),
 		Raw(svg.String()),
 		Div(Class("j1772-callout tone-"+string(d.CalloutTone)),
-			Attr("data-t", "j.call"),
-			Attr("data-c", "j.call"),
 			Text(d.Callout),
 		),
 	)

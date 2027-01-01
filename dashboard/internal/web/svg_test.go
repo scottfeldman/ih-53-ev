@@ -94,11 +94,11 @@ func TestSPAPagesAndPartials(t *testing.T) {
 	vs := &state.VehicleState{}
 	vs.Demo()
 	srv := New(vs)
+	defer srv.Shutdown()
 
 	routes := []string{
-		"/", "/can", "/schematic",
-		"/views/dash", "/views/can", "/views/schematic", "/schematic.pdf",
-		"/partials/cells", "/partials/cell/0", "/partials/can",
+		"/", "/can", "/schematic", "/schematic.pdf",
+		"/partials/cell/0", "/partials/can",
 	}
 	for _, r := range routes {
 		req := httptest.NewRequest(http.MethodGet, r, nil)
@@ -260,7 +260,7 @@ func TestFaultBannerShowsInterlockDTC(t *testing.T) {
 	if !strings.Contains(page, `class="fault-banner tone-fault"`) {
 		t.Fatal("faulted dash should render the navbar fault banner")
 	}
-	if !strings.Contains(page, `<body class="has-fault">`) || !strings.Contains(page, "body.has-fault::after") {
+	if !strings.Contains(page, `class="has-fault"`) || !strings.Contains(page, "body.has-fault::after") {
 		t.Fatal("faulted dash should tint the page edges red")
 	}
 }

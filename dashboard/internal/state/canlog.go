@@ -2,7 +2,8 @@ package state
 
 import "time"
 
-const canLogCap = 32
+const CANLogCap = 32
+const canLogCap = CANLogCap
 
 // CANFrame is one received bus frame for the live dump tab.
 type CANFrame struct {
@@ -34,7 +35,6 @@ func (s *VehicleState) RecordCAN(id uint32, ext bool, data []byte) {
 	}
 	s.canTotal++
 	s.mu.Unlock()
-	s.notify(ChangeCAN)
 }
 
 // CANDump is newest-first frames plus totals for the CAN tab.

@@ -3,8 +3,6 @@ package web
 import (
 	"bufio"
 	"context"
-	"encoding/json"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -115,16 +113,52 @@ func collectEvents(ch <-chan sseFrame, wait time.Duration) []sseFrame {
 	}
 }
 
-func TestNoPollingTriggersAndHasInPlaceBindings(t *testing.T) {
+func drainEvents(ch <-chan sseFrame) {
+	deadline := time.NewTimer(time.Second)
+	defer deadline.Stop()
+	idle := time.NewTimer(200 * time.Millisecond)
+	defer idle.Stop()
+	got := false
+	for {
+		select {
+		case _, ok := <-ch:
+			if !ok {
+				return
+			}
+			got = true
+			if !idle.Stop() {
+				select {
+				case <-idle.C:
+				default:
+				}
+			}
+			idle.Reset(200 * time.Millisecond)
+		case <-idle.C:
+			if got {
+				return
+			}
+			idle.Reset(200 * time.Millisecond)
+		case <-deadline.C:
+			return
+		}
+	}
+}
+
+func eventMap(frames []sseFrame) map[string]string {
+	out := map[string]string{}
+	for _, f := range frames {
+		out[f.Event] = f.Data
+	}
+	return out
+}
+
+func TestPagesUseHTMXSSE(t *testing.T) {
 	vs := &state.VehicleState{}
 	vs.Demo()
 	srv := New(vs)
+	defer srv.Shutdown()
 
-	routes := []string{
-		"/", "/can", "/schematic",
-		"/views/dash", "/views/can", "/views/schematic",
-		"/partials/cell/0", "/partials/can?live=1", "/partials/can?live=0",
-	}
+	routes := []string{"/", "/can", "/schematic", "/partials/cell/0", "/partials/can?live=1", "/partials/can?live=0"}
 	for _, r := range routes {
 		req := httptest.NewRequest(http.MethodGet, r, nil)
 		resp, err := srv.app.Test(req, -1)
@@ -136,162 +170,103 @@ func TestNoPollingTriggersAndHasInPlaceBindings(t *testing.T) {
 		if strings.Contains(html, "hx-trigger=") {
 			t.Errorf("GET %s still contains polling hx-trigger", r)
 		}
-		if strings.Contains(html, "hx-sse=") {
-			t.Errorf("GET %s should not use HTML-swapping hx-sse", r)
-		}
 	}
 
-	for _, tc := range []struct {
-		route string
-		want  []string
-	}{
-		{"/", []string{`data-live-view="dash"`, `data-t="top.pill"`, `data-t="soc.a"`, `data-a="rail.dis"`, `data-t="cell.0"`, `/events/telemetry`}},
-		{"/can", []string{`data-can-total=`, `id="can-sub"`, `id="can-body"`}},
-		{"/partials/cell/3", []string{`data-cell-id="3"`, `data-ct="v"`, `data-ct="ir"`}},
-	} {
-		req := httptest.NewRequest(http.MethodGet, tc.route, nil)
-		resp, err := srv.app.Test(req, -1)
-		if err != nil {
-			t.Fatalf("GET %s: %v", tc.route, err)
-		}
-		body, _ := io.ReadAll(resp.Body)
-		html := string(body)
-		for _, w := range tc.want {
-			if !strings.Contains(html, w) {
-				t.Errorf("GET %s missing %q", tc.route, w)
-			}
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	resp, err := srv.app.Test(req, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	html := string(body)
+	for _, want := range []string{`sse-connect="/sse/dash"`, `sse-swap="top.pill"`, `sse-swap="soc.a"`, `sse-swap="rail"`, `sse-swap="cell.0"`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("GET / missing %q", want)
 		}
 	}
 }
 
-func TestSSEDashJSONDiffsOnlyChangedFields(t *testing.T) {
+func TestSSEDashSendsOnlyChangedFields(t *testing.T) {
 	vs := &state.VehicleState{}
 	vs.Demo()
-	// Start at idle 0 A to verify zero-current noise deadband too.
+	keepFresh := func() {
+		now := time.Now()
+		vs.UpdateOrion(func(o *state.OrionState) {
+			o.SeenAt = now
+			o.PackSeenAt = now
+			o.J1772SeenAt = now
+			o.FaultsSeenAt = now
+			for i := range o.Cells {
+				o.Cells[i].SeenAt = now
+			}
+		})
+		vs.UpdateHyper(func(h *state.HyperState) { h.SeenAt = now })
+		vs.UpdateGPS(func(g *state.GPSState) { g.SeenAt = now })
+	}
 	vs.UpdateOrion(func(o *state.OrionState) {
 		o.PackA = 0
-		o.SeenAt = time.Now()
-		o.PackSeenAt = time.Now()
 	})
+	keepFresh()
 	_, base := startTestServer(t, vs)
 
-	seq := vs.Snapshot().Seq
-	dashCh, closeDash := openSSE(t, fmt.Sprintf("%s/events/telemetry?view=dash&seq=%d", base, seq))
+	dashCh, closeDash := openSSE(t, base+"/sse/dash")
 	defer closeDash()
-	topCh, closeTop := openSSE(t, fmt.Sprintf("%s/events/telemetry?view=topbar&seq=%d", base, seq))
-	defer closeTop()
+	drainEvents(dashCh)
 
-	// Matching seq -> 0 initial events.
-	if got := collectEvents(dashCh, 60*time.Millisecond); len(got) != 0 {
-		t.Fatalf("expected 0 initial events with matching seq, got %v", got)
-	}
-	if got := collectEvents(topCh, 40*time.Millisecond); len(got) != 0 {
-		t.Fatalf("expected 0 initial topbar events, got %v", got)
-	}
-
-	// 1-LSB idle current noise (0.0 -> -0.1 A) is deadbanded -> 0 pushes!
 	vs.UpdateOrion(func(o *state.OrionState) {
 		o.PackA = -0.1
-		o.SeenAt = time.Now()
-		o.PackSeenAt = time.Now()
 	})
-	if got := collectEvents(dashCh, 120*time.Millisecond); len(got) != 0 {
+	keepFresh()
+	if got := collectEvents(dashCh, 700*time.Millisecond); len(got) != 0 {
 		t.Fatalf("0.1 A idle noise should push 0 events, got %v", got)
 	}
 
-	// Real current change (0 -> 55.0 A) pushes compact JSON diff with only changed keys.
 	vs.UpdateOrion(func(o *state.OrionState) {
 		o.PackA = 55.0
-		o.SeenAt = time.Now()
-		o.PackSeenAt = time.Now()
 	})
-	got := collectEvents(dashCh, 150*time.Millisecond)
-	if len(got) == 0 {
-		t.Fatal("expected JSON patch after PackA -> 55.0 A")
+	keepFresh()
+	got := eventMap(collectEvents(dashCh, 800*time.Millisecond))
+	if got["soc.a"] != "55.0 A" {
+		t.Fatalf("expected soc.a = 55.0 A, got %v", got)
 	}
-	mergedT := map[string]string{}
-	mergedA := map[string]map[string]string{}
-	for _, f := range got {
-		if f.Event != "p" {
-			t.Fatalf("unexpected event name %q", f.Event)
-		}
-		var p telemetryPatch
-		if err := json.Unmarshal([]byte(f.Data), &p); err != nil {
-			t.Fatalf("invalid json patch %q: %v", f.Data, err)
-		}
-		for k, v := range p.T {
-			mergedT[k] = v
-		}
-		for k, v := range p.A {
-			mergedA[k] = v
-		}
+	if _, ok := got["rail"]; !ok {
+		t.Fatalf("expected rail HTML update, got %v", got)
 	}
-	if mergedT["soc.a"] != "55.0 A" || mergedT["rail.amp"] != "55.0 A" {
-		t.Fatalf("expected soc.a and rail.amp = 55.0 A, got T=%v", mergedT)
-	}
-	if _, ok := mergedA["rail.dis"]; !ok {
-		t.Fatalf("expected rail.dis SVG attribute update, got A=%v", mergedA)
-	}
-	for _, unwanted := range []string{"drv.mph", "mot.invt", "pack.ah", "cell.0"} {
-		if _, ok := mergedT[unwanted]; ok {
-			t.Errorf("unexpected unchanged key %q in patch", unwanted)
+	for _, unwanted := range []string{"drv.mph", "mot.invt", "pack.ah", "cell.0", "cell.0html"} {
+		if _, ok := got[unwanted]; ok {
+			t.Errorf("unexpected unchanged key %q in %v", unwanted, got)
 		}
-	}
-	if topGot := collectEvents(topCh, 50*time.Millisecond); len(topGot) != 0 {
-		t.Errorf("PackA change while driving should not push topbar, got %v", topGot)
 	}
 
-	// Single cell voltage change -> pushes ONLY cell.5 (and cell popup 5, not cell 12).
-	cell5Ch, close5 := openSSE(t, fmt.Sprintf("%s/events/cell/5?seq=%d", base, vs.Snapshot().Seq))
-	defer close5()
-	cell12Ch, close12 := openSSE(t, fmt.Sprintf("%s/events/cell/12?seq=%d", base, vs.Snapshot().Seq))
-	defer close12()
-	_ = collectEvents(cell5Ch, 30*time.Millisecond)
-	_ = collectEvents(cell12Ch, 30*time.Millisecond)
-
-	vs.UpdateOrionCell(5, func(o *state.OrionState) {
+	vs.UpdateOrion(func(o *state.OrionState) {
 		o.Cells[5].VoltageV = 3.912
-		o.Cells[5].SeenAt = time.Now()
-		o.SeenAt = time.Now()
 	})
-	cellEvs := collectEvents(dashCh, 150*time.Millisecond)
-	if len(cellEvs) != 1 {
-		t.Fatalf("expected 1 compact patch for cell 5 change, got %d: %v", len(cellEvs), cellEvs)
+	keepFresh()
+	got = eventMap(collectEvents(dashCh, 800*time.Millisecond))
+	if got["cell.5"] != "3.912" {
+		t.Fatalf("expected cell.5=3.912, got %v", got)
 	}
-	var cp telemetryPatch
-	if err := json.Unmarshal([]byte(cellEvs[0].Data), &cp); err != nil {
-		t.Fatal(err)
+	if _, ok := got["cell.5html"]; ok {
+		t.Fatalf("voltage-only change should text-swap cell.5, got %v", got)
 	}
-	if cp.T["cell.5"] != "3.912" {
-		t.Fatalf("expected cell.5=3.912, got %+v", cp)
+	if _, ok := got["cell.4"]; ok {
+		t.Fatalf("unchanged cell.4 should not be sent: %v", got)
 	}
-	if _, ok := cp.T["cell.4"]; ok {
-		t.Fatalf("unchanged cell.4 should not be in patch: %+v", cp.T)
-	}
-	if cp.ReloadCells {
-		t.Fatal("existing 30-cell grid should update in place without reloadCells")
-	}
-
-	c5Evs := collectEvents(cell5Ch, 120*time.Millisecond)
-	if len(c5Evs) != 1 || c5Evs[0].Event != "c" || !strings.Contains(c5Evs[0].Data, `"v":"3.912 V"`) {
-		t.Fatalf("cell 5 popup got %v want 3.912 V", c5Evs)
-	}
-	if c12Evs := collectEvents(cell12Ch, 60*time.Millisecond); len(c12Evs) != 0 {
-		t.Fatalf("cell 12 popup should receive 0 events, got %v", c12Evs)
-	}
-	if topGot := collectEvents(topCh, 50*time.Millisecond); len(topGot) != 0 {
-		t.Fatalf("cell 5 change should not wake topbar, got %v", topGot)
+	for name := range got {
+		if strings.HasPrefix(name, "pop.") {
+			t.Fatalf("dash SSE should not push popup fields, got %v", got)
+		}
 	}
 }
 
-func TestSSETopbarFaultSetAndClear(t *testing.T) {
+func TestSSEFaultSetAndClear(t *testing.T) {
 	vs := &state.VehicleState{}
 	vs.Demo()
 	_, base := startTestServer(t, vs)
 
-	topCh, closeTop := openSSE(t, fmt.Sprintf("%s/events/telemetry?view=topbar&seq=%d", base, vs.Snapshot().Seq))
-	defer closeTop()
-	_ = collectEvents(topCh, 30*time.Millisecond)
+	ch, closeSSE := openSSE(t, base+"/sse/schematic")
+	defer closeSSE()
+	drainEvents(ch)
 
 	vs.UpdateOrion(func(o *state.OrionState) {
 		o.RelayState |= state.RelayMIL
@@ -300,16 +275,12 @@ func TestSSETopbarFaultSetAndClear(t *testing.T) {
 		o.SeenAt = time.Now()
 		o.PackSeenAt = time.Now()
 	})
-	evs := collectEvents(topCh, 120*time.Millisecond)
-	if len(evs) != 1 {
-		t.Fatalf("expected 1 fault patch, got %v", evs)
+	got := eventMap(collectEvents(ch, 800*time.Millisecond))
+	if got["top.pill"] != "FAULT" && !strings.Contains(got["top.pillhtml"], "FAULT") {
+		t.Fatalf("expected FAULT pill, got %v", got)
 	}
-	var p telemetryPatch
-	if err := json.Unmarshal([]byte(evs[0].Data), &p); err != nil {
-		t.Fatal(err)
-	}
-	if p.T["top.pill"] != "FAULT" || p.Fault == nil || !strings.Contains(*p.Fault, "P0ACA · Charge Interlock Fault") {
-		t.Fatalf("unexpected fault patch: %+v", p)
+	if !strings.Contains(got["faults"], "P0ACA · Charge Interlock Fault") {
+		t.Fatalf("expected fault banner, got %v", got)
 	}
 
 	vs.UpdateOrion(func(o *state.OrionState) {
@@ -319,16 +290,12 @@ func TestSSETopbarFaultSetAndClear(t *testing.T) {
 		o.SeenAt = time.Now()
 		o.PackSeenAt = time.Now()
 	})
-	evs = collectEvents(topCh, 120*time.Millisecond)
-	if len(evs) != 1 {
-		t.Fatalf("expected 1 fault-clear patch, got %v", evs)
+	got = eventMap(collectEvents(ch, 800*time.Millisecond))
+	if got["top.pill"] != "READY" && !strings.Contains(got["top.pillhtml"], "READY") {
+		t.Fatalf("expected READY pill, got %v", got)
 	}
-	p = telemetryPatch{}
-	if err := json.Unmarshal([]byte(evs[0].Data), &p); err != nil {
-		t.Fatal(err)
-	}
-	if p.T["top.pill"] != "READY" || p.Fault == nil || *p.Fault != "" {
-		t.Fatalf("unexpected fault-clear patch: %+v", p)
+	if _, ok := got["faults"]; !ok {
+		t.Fatalf("expected fault clear, got %v", got)
 	}
 }
 
@@ -348,19 +315,12 @@ func TestSSEStaleTransitionWithoutCAN(t *testing.T) {
 	})
 	_, base := startTestServer(t, vs)
 
-	topCh, closeTop := openSSE(t, fmt.Sprintf("%s/events/telemetry?view=topbar&seq=%d", base, vs.Snapshot().Seq))
-	defer closeTop()
+	ch, closeSSE := openSSE(t, base+"/sse/schematic")
+	defer closeSSE()
 
-	evs := collectEvents(topCh, 250*time.Millisecond)
-	found := false
-	for _, f := range evs {
-		var p telemetryPatch
-		if json.Unmarshal([]byte(f.Data), &p) == nil && p.T["top.pill"] == "BMS NO DATA" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("expected BMS NO DATA push on stale transition, got %v", evs)
+	got := eventMap(collectEvents(ch, 900*time.Millisecond))
+	if got["top.pill"] != "BMS NO DATA" && !strings.Contains(got["top.pillhtml"], "BMS NO DATA") {
+		t.Fatalf("expected BMS NO DATA push on stale transition, got %v", got)
 	}
 }
 
@@ -368,21 +328,17 @@ func TestSSECANStreamAndShutdown(t *testing.T) {
 	vs := &state.VehicleState{}
 	srv, base := startTestServer(t, vs)
 
-	canCh, closeCAN := openSSE(t, fmt.Sprintf("%s/events/can?total=0", base))
+	canCh, closeCAN := openSSE(t, base+"/sse/can")
 	defer closeCAN()
-	_ = collectEvents(canCh, 30*time.Millisecond)
+	drainEvents(canCh)
 
 	vs.RecordCAN(0x6B0, false, []byte{0, 10, 0x04, 0xB0, 0x90, 0x00, 0x63, 0})
-	evs := collectEvents(canCh, 120*time.Millisecond)
-	if len(evs) != 1 || evs[0].Event != "can" {
-		t.Fatalf("expected 1 can JSON event, got %v", evs)
+	got := eventMap(collectEvents(canCh, 800*time.Millisecond))
+	if !strings.Contains(got["can.sub"], "1 frames") {
+		t.Fatalf("expected can status update, got %v", got)
 	}
-	var cp canEventPayload
-	if err := json.Unmarshal([]byte(evs[0].Data), &cp); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(cp.Sub, "1 frames") || len(cp.Rows) != 1 || !strings.Contains(cp.Rows[0][0], "6B0") {
-		t.Fatalf("unexpected can payload: %+v", cp)
+	if !strings.Contains(got["canbody"], "6B0") {
+		t.Fatalf("expected can body with 6B0, got %v", got)
 	}
 
 	done := make(chan error, 1)
@@ -394,5 +350,15 @@ func TestSSECANStreamAndShutdown(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("Shutdown hung with open SSE connection")
+	}
+}
+
+func TestUpdateTabNoEventsWhenUnchanged(t *testing.T) {
+	vs := &state.VehicleState{}
+	vs.Demo()
+	frames, total, hz := vs.CANDump()
+	v := buildView(vs.Snapshot(), frames, total, hz, nil)
+	if ev := updateTab("dash", v, v); len(ev) != 0 {
+		t.Fatalf("want no events, got %#v", ev)
 	}
 }

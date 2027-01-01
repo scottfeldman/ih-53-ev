@@ -519,6 +519,7 @@ body.has-fault::after {
 .cell.bal { background: var(--cell-bal-bg); color: var(--cell-bal-fg); border-color: var(--fault); }
 .cell.lo { outline: 2.5px solid var(--warn); outline-offset: -1px; }
 .cell.stale { color: var(--cell-stale-fg); background: var(--cell-stale-bg); font-weight: 500; }
+.cell-slot { display: block; min-width: 0; }
 .cell-delta {
   display: flex; align-items: center; justify-content: flex-end;
   font-size: 0.9rem; font-weight: 700; color: var(--muted);

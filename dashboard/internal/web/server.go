@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -21,8 +20,9 @@ import (
 
 type Server struct {
 	State        *state.VehicleState
-	CANMap       *canmap.File // CAN tab decode text; nil leaves it blank
+	CANMap       *canmap.File
 	app          *fiber.App
+	hub          *hub
 	schematicPDF string
 	done         chan struct{}
 	closeOnce    sync.Once
@@ -31,6 +31,7 @@ type Server struct {
 func New(vs *state.VehicleState) *Server {
 	s := &Server{
 		State:        vs,
+		hub:          newHub(),
 		schematicPDF: findSchematicPDF(),
 		done:         make(chan struct{}),
 	}
@@ -39,34 +40,26 @@ func New(vs *state.VehicleState) *Server {
 		AppName:               "IH-53 EV Dashboard",
 	})
 
-	// Full-page SPA shell routes
 	app.Get("/", s.handleDashPage)
 	app.Get("/can", s.handleCANPage)
 	app.Get("/schematic", s.handleSchematicPage)
 
-	// HTMX SPA view swaps (swaps #app-view + OOB #nav-tabs)
-	app.Get("/views/dash", s.handleDashView)
-	app.Get("/views/can", s.handleCANView)
-	app.Get("/views/schematic", s.handleSchematicView)
+	app.Get("/sse/dash", s.handleSSE("dash"))
+	app.Get("/sse/can", s.handleSSE("can"))
+	app.Get("/sse/schematic", s.handleSSE("schematic"))
 
-	// Server-Sent Events JSON-diff streams (in-place DOM updates)
-	app.Get("/events/telemetry", s.handleEventsTelemetry)
-	app.Get("/events/can", s.handleEventsCAN)
-	app.Get("/events/cell/:id", s.handleEventsCell)
-
-	// On-demand HTML partials
-	app.Get("/partials/cells", s.handleCellsPartial)
 	app.Get("/partials/cell/:id", s.handleCellPopupPartial)
 	app.Get("/partials/can", s.handleCANPartial)
 
-	// Actions & assets
 	app.Post("/api/theme", s.handleThemeToggle)
 	app.Post("/api/desktop", s.handleDesktop)
 	app.Get("/api/health", s.handleHealth)
 	app.Get("/static/htmx.min.js", s.handleHTMX)
+	app.Get("/static/sse.js", s.handleSSEJS)
 	app.Get("/schematic.pdf", s.handleSchematicPDF)
 
 	s.app = app
+	go s.uiLoop()
 	return s
 }
 
@@ -77,6 +70,11 @@ func (s *Server) Listen(addr string) error {
 func (s *Server) Shutdown() error {
 	s.closeOnce.Do(func() { close(s.done) })
 	return s.app.Shutdown()
+}
+
+func (s *Server) currentView() View {
+	frames, total, hz := s.State.CANDump()
+	return buildView(s.State.Snapshot(), frames, total, hz, s.CANMap)
 }
 
 func render(c *fiber.Ctx, nodes ...Node) error {
@@ -101,33 +99,18 @@ func currentTheme(c *fiber.Ctx) string {
 }
 
 func (s *Server) handleDashPage(c *fiber.Ctx) error {
-	snap := s.State.Snapshot()
-	return render(c, pageShell("Dash", "dash", currentTheme(c), snap, DashView(snap)))
+	v := s.currentView()
+	return render(c, pageShell("Dash", "dash", currentTheme(c), v, dashView(v)))
 }
 
 func (s *Server) handleCANPage(c *fiber.Ctx) error {
-	snap := s.State.Snapshot()
 	frames, total, hz := s.State.CANDump()
-	return render(c, pageShell("CAN", "can", currentTheme(c), snap, CANDump(frames, total, hz, true, s.CANMap)))
-}
-
-func (s *Server) handleDashView(c *fiber.Ctx) error {
-	snap := s.State.Snapshot()
-	return render(c, NavTabs("dash", true), DashView(snap))
-}
-
-func (s *Server) handleCANView(c *fiber.Ctx) error {
-	frames, total, hz := s.State.CANDump()
-	return render(c, NavTabs("can", true), CANDump(frames, total, hz, true, s.CANMap))
+	v := s.currentView()
+	return render(c, pageShell("CAN", "can", currentTheme(c), v, CANDump(frames, total, hz, true, s.CANMap)))
 }
 
 func (s *Server) handleSchematicPage(c *fiber.Ctx) error {
-	snap := s.State.Snapshot()
-	return render(c, pageShell("Schematic", "schematic", currentTheme(c), snap, SchematicView(s.schematicPDF != "")))
-}
-
-func (s *Server) handleSchematicView(c *fiber.Ctx) error {
-	return render(c, NavTabs("schematic", true), SchematicView(s.schematicPDF != ""))
+	return render(c, pageShell("Schematic", "schematic", currentTheme(c), s.currentView(), SchematicView(s.schematicPDF != "")))
 }
 
 func (s *Server) handleSchematicPDF(c *fiber.Ctx) error {
@@ -140,8 +123,6 @@ func (s *Server) handleSchematicPDF(c *fiber.Ctx) error {
 	return c.SendFile(s.schematicPDF, false)
 }
 
-// findSchematicPDF locates the exported schematic PDF in the repo's schematic
-// directory, looking beside the binary and in each parent of the working directory.
 func findSchematicPDF() string {
 	var dirs []string
 	if exe, err := os.Executable(); err == nil {
@@ -166,7 +147,6 @@ func findSchematicPDF() string {
 	return ""
 }
 
-// SchematicView shows the exported schematic PDF in the browser's PDF viewer.
 func SchematicView(available bool) Node {
 	if !available {
 		return Div(Class("schematic-view"),
@@ -179,10 +159,6 @@ func SchematicView(available bool) Node {
 			Title("Vehicle schematic"),
 		),
 	)
-}
-
-func (s *Server) handleCellsPartial(c *fiber.Ctx) error {
-	return render(c, CellsCard(s.State.Snapshot()))
 }
 
 func (s *Server) handleCellPopupPartial(c *fiber.Ctx) error {
@@ -236,13 +212,13 @@ func (s *Server) handleHTMX(c *fiber.Ctx) error {
 	return c.SendString(htmxMinJS)
 }
 
-// Client runtime:
-//  1. In-place JSON-diff SSE client (batches updates into requestAnimationFrame).
-//  2. Floating #cell-pop positioning and dismissal.
-//  3. Lost-connection watchdog probing /api/health only after a transport error.
+func (s *Server) handleSSEJS(c *fiber.Ctx) error {
+	c.Set("Content-Type", "application/javascript")
+	return c.SendString(sseJS)
+}
+
 const dashClientJS = `
 (function () {
-  // --- Lost-connection watchdog ---
   var PROBE_MS = 1000, RETRY_MS = 600, TIMEOUT_MS = 1500, FAILS_TO_LOST = 2;
   var fails = 0, lost = false, probeTimer = null, inflight = false;
 
@@ -290,189 +266,9 @@ const dashClientJS = `
     if (!lost) scheduleProbe(0);
   }
 
-  // --- In-place JSON-diff SSE client ---
-  var tEls = {}, cEls = {}, hEls = {}, aEls = {};
-  var telES = null, telURL = "", canES = null, canURL = "", cellES = null;
-  var pending = null, rafId = 0;
-
-  function reindex() {
-    tEls = {}; cEls = {}; hEls = {}; aEls = {};
-    var i, els;
-    els = document.querySelectorAll("[data-t]");
-    for (i = 0; i < els.length; i++) tEls[els[i].getAttribute("data-t")] = els[i];
-    els = document.querySelectorAll("[data-c]");
-    for (i = 0; i < els.length; i++) cEls[els[i].getAttribute("data-c")] = els[i];
-    els = document.querySelectorAll("[data-h]");
-    for (i = 0; i < els.length; i++) hEls[els[i].getAttribute("data-h")] = els[i];
-    els = document.querySelectorAll("[data-a]");
-    for (i = 0; i < els.length; i++) aEls[els[i].getAttribute("data-a")] = els[i];
-  }
-
-  function applyFault(text) {
-    var slot = document.getElementById("topbar-faults");
-    if (!text) {
-      document.body.classList.remove("has-fault");
-      if (slot) slot.innerHTML = "";
-      return;
-    }
-    document.body.classList.add("has-fault");
-    if (!slot) return;
-    var span = slot.querySelector(".fault-banner-text");
-    if (!span) {
-      var wrap = document.createElement("div");
-      wrap.className = "fault-banner tone-fault";
-      span = document.createElement("span");
-      span.className = "fault-banner-text";
-      wrap.appendChild(span);
-      slot.innerHTML = "";
-      slot.appendChild(wrap);
-    }
-    span.textContent = text;
-  }
-
-  function flushPatch() {
-    rafId = 0;
-    var p = pending;
-    pending = null;
-    if (!p) return;
-    var k, el, attrs, ak;
-    if (p.t) {
-      for (k in p.t) {
-        el = tEls[k];
-        if (el) el.textContent = p.t[k];
-      }
-    }
-    if (p.c) {
-      for (k in p.c) {
-        el = cEls[k];
-        if (el) el.setAttribute("class", p.c[k]);
-      }
-    }
-    if (p.h) {
-      for (k in p.h) {
-        el = hEls[k];
-        if (el) el.hidden = !!p.h[k];
-      }
-    }
-    if (p.a) {
-      for (k in p.a) {
-        el = aEls[k];
-        if (!el) continue;
-        attrs = p.a[k];
-        for (ak in attrs) el.setAttribute(ak, attrs[ak]);
-      }
-    }
-    if (p.fault !== undefined) applyFault(p.fault);
-    if (p.reloadCells && window.htmx) {
-      var cc = document.getElementById("cells-card");
-      if (cc) htmx.ajax("GET", "/partials/cells", { target: "#cells-card", swap: "innerHTML" });
-    }
-  }
-
-  function queuePatch(d) {
-    if (!pending) {
-      pending = d;
-    } else {
-      var k, ak;
-      if (d.t) { pending.t = pending.t || {}; for (k in d.t) pending.t[k] = d.t[k]; }
-      if (d.c) { pending.c = pending.c || {}; for (k in d.c) pending.c[k] = d.c[k]; }
-      if (d.h) { pending.h = pending.h || {}; for (k in d.h) pending.h[k] = d.h[k]; }
-      if (d.a) {
-        pending.a = pending.a || {};
-        for (k in d.a) {
-          pending.a[k] = pending.a[k] || {};
-          for (ak in d.a[k]) pending.a[k][ak] = d.a[k][ak];
-        }
-      }
-      if (d.fault !== undefined) pending.fault = d.fault;
-      if (d.reloadCells) pending.reloadCells = true;
-    }
-    if (!rafId) rafId = requestAnimationFrame(flushPatch);
-  }
-
-  function syncTelemetry() {
-    var vEl = document.querySelector("#app-view [data-live-view]");
-    var view = vEl ? vEl.getAttribute("data-live-view") : "topbar";
-    var seqEl = vEl || document.querySelector("header[data-live-seq]");
-    var seq = seqEl ? seqEl.getAttribute("data-live-seq") : "";
-    var url = "/events/telemetry?view=" + encodeURIComponent(view) + (seq ? "&seq=" + encodeURIComponent(seq) : "");
-    if (telES && telURL === url) return;
-    if (telES) { telES.close(); telES = null; }
-    telURL = url;
-    telES = new EventSource(url);
-    telES.addEventListener("p", function (e) {
-      try { queuePatch(JSON.parse(e.data)); } catch (_) {}
-    });
-    telES.onerror = checkConn;
-  }
-
-  function applyCAN(d) {
-    if (d.sub !== undefined) {
-      var sub = document.getElementById("can-sub");
-      if (sub) sub.textContent = d.sub;
-    }
-    if (!d.rows) return;
-    var body = document.getElementById("can-body");
-    if (!body) return;
-    if (d.rows.length === 0) {
-      body.innerHTML = '<div class="can-empty">Waiting for frames…</div>';
-      return;
-    }
-    var dump = body.querySelector(".can-dump");
-    if (!dump) {
-      dump = document.createElement("div");
-      dump.className = "can-dump";
-      var hdr = document.createElement("div");
-      hdr.className = "can-line can-cols";
-      hdr.innerHTML = '<span class="can-raw">ID          DLC  data</span><span class="can-dec">decode</span>';
-      dump.appendChild(hdr);
-      body.innerHTML = "";
-      body.appendChild(dump);
-    }
-    var need = d.rows.length + 1;
-    while (dump.children.length > need) dump.removeChild(dump.lastChild);
-    for (var i = 0; i < d.rows.length; i++) {
-      var line = dump.children[i + 1];
-      if (!line) {
-        line = document.createElement("div");
-        line.className = "can-line";
-        var s1 = document.createElement("span");
-        s1.className = "can-raw";
-        var s2 = document.createElement("span");
-        s2.className = "can-dec";
-        line.appendChild(s1);
-        line.appendChild(s2);
-        dump.appendChild(line);
-      }
-      line.firstChild.textContent = d.rows[i][0];
-      line.lastChild.textContent = d.rows[i][1];
-    }
-  }
-
-  function syncCAN() {
-    var el = document.getElementById("can-live");
-    var total = el ? el.getAttribute("data-can-total") : null;
-    var url = total === null ? "" : "/events/can?total=" + encodeURIComponent(total);
-    if (url === canURL && (url === "" || canES)) return;
-    if (canES) { canES.close(); canES = null; }
-    canURL = url;
-    if (!url) return;
-    canES = new EventSource(url);
-    canES.addEventListener("can", function (e) {
-      try { applyCAN(JSON.parse(e.data)); } catch (_) {}
-    });
-    canES.onerror = checkConn;
-  }
-
-  // --- Floating #cell-pop positioning & SSE ---
   var anchorRect = null;
-
-  function closeCellSSE() {
-    if (cellES) { cellES.close(); cellES = null; }
-  }
   function closePop() {
     anchorRect = null;
-    closeCellSSE();
     var p = document.getElementById("cell-pop");
     if (!p) return;
     p.hidden = true;
@@ -490,30 +286,16 @@ const dashClientJS = `
     p.style.left = left + "px";
     p.style.top = top + "px";
   }
-  function syncCellPopup() {
-    closeCellSSE();
-    var card = document.querySelector("#cell-pop .cell-pop-card[data-cell-id]");
-    if (!card) return;
-    var id = card.getAttribute("data-cell-id");
-    var seq = card.getAttribute("data-cell-seq") || "";
-    cellES = new EventSource("/events/cell/" + encodeURIComponent(id) + (seq ? "?seq=" + encodeURIComponent(seq) : ""));
-    cellES.addEventListener("c", function (e) {
-      try {
-        var d = JSON.parse(e.data);
-        var els = card.querySelectorAll("[data-ct]");
-        for (var i = 0; i < els.length; i++) {
-          var k = els[i].getAttribute("data-ct");
-          if (d[k] !== undefined) els[i].textContent = d[k];
-        }
-      } catch (_) {}
-    });
-  }
 
   document.addEventListener("click", function (e) {
     if (e.target.closest("#cell-pop [data-close]")) { closePop(); return; }
     if (e.target.closest("#cell-pop")) return;
     var cell = e.target.closest(".cell[data-id]");
-    if (cell) { anchorRect = cell.getBoundingClientRect(); return; }
+    if (cell) {
+      anchorRect = cell.getBoundingClientRect();
+      htmx.ajax("GET", "/partials/cell/" + cell.getAttribute("data-id"), { target: "#cell-pop", swap: "innerHTML" });
+      return;
+    }
     closePop();
   });
   document.addEventListener("keydown", function (e) {
@@ -521,46 +303,26 @@ const dashClientJS = `
   });
   document.body.addEventListener("htmx:afterSwap", function (e) {
     var tid = e.detail.target ? e.detail.target.id : "";
-    if (tid === "app-view") {
-      closePop();
-      reindex();
-      syncTelemetry();
-      syncCAN();
-    } else if (tid === "cells-card") {
-      reindex();
-    } else if (tid === "cell-pop") {
-      if (anchorRect) placePop(anchorRect);
-      syncCellPopup();
-    }
+    if (tid === "cell-pop" && anchorRect) placePop(anchorRect);
+    var faults = document.getElementById("topbar-faults");
+    document.body.classList.toggle("has-fault", !!(faults && faults.querySelector(".fault-banner")));
   });
-  document.body.addEventListener("htmx:afterSettle", syncCAN);
+  document.body.addEventListener("htmx:sseError", checkConn);
   document.body.addEventListener("htmx:sendError", checkConn);
-  document.body.addEventListener("htmx:beforeRequest", function (e) {
-    if (lost) e.preventDefault();
-  });
   window.addEventListener("offline", checkConn);
   window.addEventListener("pageshow", function (e) {
     if (e.persisted) scheduleProbe(0);
   });
-  window.addEventListener("beforeunload", function () {
-    if (telES) telES.close();
-    if (canES) canES.close();
-    closeCellSSE();
-  });
-
-  reindex();
-  syncTelemetry();
-  syncCAN();
 })();
 `
 
-func pageShell(title, active, theme string, snap state.Snapshot, view Node) Node {
+func pageShell(title, active, theme string, v View, view Node) Node {
 	dark := theme != "light"
 	themeLabel := "Switch to light mode"
 	if !dark {
 		themeLabel = "Switch to dark mode"
 	}
-	faultNode := FaultBanner(snap)
+	ssePath := "/sse/" + active
 	return HTML(
 		Lang("en"),
 		Attr("data-theme", theme),
@@ -569,23 +331,26 @@ func pageShell(title, active, theme string, snap state.Snapshot, view Node) Node
 			Meta(Name("viewport"), Content("width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no")),
 			TitleEl(Text("IH-53 · "+title)),
 			StyleEl(Type("text/css"), Raw(css)),
-			Script(Src("/static/htmx.min.js"), Defer()),
+			Script(Src("/static/htmx.min.js")),
+			Script(Src("/static/sse.js")),
 		),
 		Body(
-			If(faultNode != nil, Class("has-fault")),
+			Attr("hx-ext", "sse"),
+			Attr("sse-connect", ssePath),
+			If(v.fault != "", Class("has-fault")),
 			Header(Class("top"),
-				Attr("data-live-seq", fmt.Sprintf("%d", snap.Seq)),
 				Div(Class("top-left"),
 					H1(Class("brand"), Text("IH-53 EV")),
 					Div(ID("topbar-status"),
-						TopbarStatus(snap),
+						topbarStatus(v.topbar),
 					),
 				),
 				Div(ID("topbar-faults"), Class("top-center"),
-					faultNode,
+					Attr("sse-swap", "faults"),
+					FaultBannerText(v.fault),
 				),
 				Div(Class("top-right"),
-					NavTabs(active, false),
+					NavTabs(active),
 					Form(Method("post"), Action("/api/desktop"), Class("desktop-form"),
 						Input(Type("hidden"), Name("confirm"), Value("yes")),
 						Button(Type("submit"), Class("btn-ghost"), Text("Desktop"),
