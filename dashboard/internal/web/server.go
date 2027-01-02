@@ -28,9 +28,10 @@ type Server struct {
 	closeOnce    sync.Once
 }
 
-func New(vs *state.VehicleState) *Server {
+func New(vs *state.VehicleState, cm *canmap.File) *Server {
 	s := &Server{
 		State:        vs,
+		CANMap:       cm,
 		hub:          newHub(),
 		schematicPDF: findSchematicPDF(),
 		done:         make(chan struct{}),

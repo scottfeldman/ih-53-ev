@@ -40,20 +40,17 @@ func (d *Demux) Run(ctx context.Context) {
 			time.Sleep(100 * time.Millisecond)
 			continue
 		}
-		if d.State != nil {
-			d.State.RecordCAN(f.ID, f.Ext, f.Data)
-		}
+		d.State.RecordCAN(f.ID, f.Ext, f.Data)
 		if d.LogAll {
 			log.Printf("can %s", canbus.FormatFrame(f))
 		}
-		if d.Orion != nil && d.Orion.Apply(d.State, f) {
-			continue
-		}
-		if d.Charger != nil && d.Charger.Apply(d.State, f) {
-			continue
-		}
-		if d.Hyper != nil {
-			_ = d.Hyper.Apply(d.State, f)
+		switch {
+		case d.Orion.Has(f):
+			d.Orion.Apply(d.State, f)
+		case d.Charger.Has(f):
+			d.Charger.Apply(d.State, f)
+		case d.Hyper.Has(f):
+			d.Hyper.Apply(d.State, f)
 		}
 	}
 }

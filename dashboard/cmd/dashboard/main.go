@@ -68,13 +68,14 @@ func main() {
 
 		od := orion.NewDecoder(&cm.Orion)
 		hd := hyper.NewDecoder(&cm.Hyper)
+		cd := charger.NewDecoder(&cm.Charger)
 
 		demux := &pipeline.Demux{
 			Bus:     bus,
 			State:   vs,
 			Orion:   od,
 			Hyper:   hd,
-			Charger: charger.NewDecoder(&cm.Charger),
+			Charger: cd,
 			LogAll:  *logAll,
 		}
 		go demux.Run(ctx)
@@ -85,8 +86,7 @@ func main() {
 		}
 	}
 
-	srv := web.New(vs)
-	srv.CANMap = cm
+	srv := web.New(vs, cm)
 	go func() {
 		<-ctx.Done()
 		_ = srv.Shutdown()

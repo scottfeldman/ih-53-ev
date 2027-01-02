@@ -45,6 +45,11 @@ func NewDecoder(m *Map) *Decoder {
 	return d
 }
 
+func (d *Decoder) Has(f canbus.Frame) bool {
+	msg, ok := d.byID[f.ID]
+	return ok && f.Ext == msg.Ext
+}
+
 // Apply updates VehicleState from a received frame if it is a charger message.
 func (d *Decoder) Apply(vs *state.VehicleState, f canbus.Frame) bool {
 	msg, ok := d.byID[f.ID]

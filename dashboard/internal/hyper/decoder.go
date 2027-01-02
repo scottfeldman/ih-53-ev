@@ -46,6 +46,11 @@ func NewDecoder(m *Map) *Decoder {
 	return d
 }
 
+func (d *Decoder) Has(f canbus.Frame) bool {
+	tpdo, ok := d.byID[f.ID]
+	return ok && f.Ext == tpdo.Ext
+}
+
 func (d *Decoder) Apply(vs *state.VehicleState, f canbus.Frame) bool {
 	tpdo, ok := d.byID[f.ID]
 	if !ok || f.Ext != tpdo.Ext {

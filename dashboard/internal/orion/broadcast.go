@@ -93,11 +93,23 @@ func NewDecoder(m *BroadcastMap) *Decoder {
 	return d
 }
 
-func (d *Decoder) Apply(vs *state.VehicleState, f canbus.Frame) bool {
+func (d *Decoder) Has(f canbus.Frame) bool {
 	if f.Ext {
 		return false
 	}
 	if f.ID == d.cell.ID {
+		return true
+	}
+	_, ok := d.byID[f.ID]
+	return ok
+}
+
+func (d *Decoder) Apply(vs *state.VehicleState, f canbus.Frame) bool {
+	if f.Ext {
+		return false
+	}
+	switch f.ID {
+	case d.cell.ID:
 		return d.applyCellBroadcast(vs, f)
 	}
 	msg, ok := d.byID[f.ID]
