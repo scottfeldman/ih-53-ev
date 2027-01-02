@@ -146,6 +146,8 @@ body.has-fault::after {
   min-height: 38px; min-width: 78px; padding: 0 16px;
   border: 0; border-radius: 9px; background: transparent; color: var(--muted);
   font-size: 0.95rem; font-weight: 700; cursor: pointer; font-family: inherit;
+  display: inline-flex; align-items: center; justify-content: center;
+  text-decoration: none;
 }
 .tab.active {
   background: var(--card); color: var(--text);
