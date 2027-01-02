@@ -20,9 +20,28 @@ func ThemeIconSVG(dark bool) Node {
 	return Raw(`<svg class="ico" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`)
 }
 
-// PowerRail renders the Tesla-style vertical discharging/charging power bar on the left edge.
-// Centerline is 0 kW; discharge grows upward (white -> amber near DCL), charge/regen grows downward (green).
-func PowerRail(s state.Snapshot) Node {
+// displayPackA zeros out 1-LSB Orion current-sensor noise (±0.1–0.2 A) when
+// idle so zero-current displays don't flicker between 0.0 A and -0.1 A.
+func displayPackA(a float64) float64 {
+	if math.Abs(a) < 0.25 {
+		return 0
+	}
+	return a
+}
+
+type powerRailView struct {
+	disY     string
+	disH     string
+	disColor string
+	chgH     string
+	kwText   string
+	kwCls    string
+	ampText  string
+	dclLabel string
+	cclLabel string
+}
+
+func computePowerRail(s state.Snapshot) powerRailView {
 	stale := s.Orion.PackStale()
 	dcl := s.Orion.DCL
 	if dcl < 20 {
@@ -33,15 +52,16 @@ func PowerRail(s state.Snapshot) Node {
 		ccl = 50
 	}
 
+	packA := displayPackA(s.Orion.PackA)
 	var disFrac, chgFrac float64
 	if !stale {
-		if s.Orion.PackA > 0.1 {
-			disFrac = clamp01(s.Orion.PackA / dcl)
+		if packA > 0.1 {
+			disFrac = clamp01(packA / dcl)
 			if disFrac < 0.02 {
 				disFrac = 0.02
 			}
-		} else if s.Orion.PackA < -0.1 {
-			chgFrac = clamp01((-s.Orion.PackA) / ccl)
+		} else if packA < -0.1 {
+			chgFrac = clamp01((-packA) / ccl)
 			if chgFrac < 0.02 {
 				chgFrac = 0.02
 			}
@@ -58,40 +78,17 @@ func PowerRail(s state.Snapshot) Node {
 		disColor = "var(--warn)"
 	}
 
-	var svg strings.Builder
-	svg.WriteString(`<svg class="rail-svg" viewBox="0 0 64 600" preserveAspectRatio="none" aria-label="Power meter">`)
-	// Track background
-	svg.WriteString(`<rect x="26" y="24" width="12" height="552" rx="6" fill="var(--track)"/>`)
-	// Subtle quarter ticks
-	for _, ty := range []int{93, 162, 231, 369, 438, 507} {
-		fmt.Fprintf(&svg, `<line x1="16" y1="%d" x2="23" y2="%d" stroke="var(--border-hi)" stroke-width="1.5"/>`, ty, ty)
-	}
-	// Limit end-caps (DCL top, CCL bottom)
-	svg.WriteString(`<line x1="14" y1="24" x2="50" y2="24" stroke="var(--muted)" stroke-width="2" stroke-linecap="round"/>`)
-	svg.WriteString(`<line x1="14" y1="576" x2="50" y2="576" stroke="var(--pwr-chg)" stroke-width="2" stroke-linecap="round" opacity="0.65"/>`)
-	// Active discharge bar (up from center)
-	if disH > 0 {
-		fmt.Fprintf(&svg, `<rect x="26" y="%.1f" width="12" height="%.1f" rx="4" fill="%s"/>`, midY-disH, disH, disColor)
-	}
-	// Active charge/regen bar (down from center)
-	if chgH > 0 {
-		fmt.Fprintf(&svg, `<rect x="26" y="%.1f" width="12" height="%.1f" rx="4" fill="var(--pwr-chg)"/>`, midY, chgH)
-	}
-	// Zero centerline
-	svg.WriteString(`<line x1="10" y1="300" x2="54" y2="300" stroke="var(--text)" stroke-width="2.5" stroke-linecap="round"/>`)
-	svg.WriteString(`</svg>`)
-
 	kwText := "—"
 	ampText := "— A"
 	kwCls := "rail-kw"
 	if !stale {
-		kw := s.Orion.PackKW()
+		kw := s.Orion.PackV * packA / 1000.0
 		if math.Abs(kw) < 0.05 {
 			kw = 0
 		}
 		kwText = fmt.Sprintf("%.1f", kw)
-		ampText = fmt.Sprintf("%.1f A", s.Orion.PackA)
-		if s.Orion.PackA < -0.5 {
+		ampText = fmt.Sprintf("%.1f A", packA)
+		if packA < -0.5 {
 			kwCls += " chg"
 		} else if disFrac >= 0.80 {
 			kwCls += " warn"
@@ -105,24 +102,74 @@ func PowerRail(s state.Snapshot) Node {
 		cclLabel = fmt.Sprintf("%.0fA", s.Orion.CCL)
 	}
 
+	return powerRailView{
+		disY:     fmt.Sprintf("%.1f", midY-disH),
+		disH:     fmt.Sprintf("%.1f", disH),
+		disColor: disColor,
+		chgH:     fmt.Sprintf("%.1f", chgH),
+		kwText:   kwText,
+		kwCls:    kwCls,
+		ampText:  ampText,
+		dclLabel: dclLabel,
+		cclLabel: cclLabel,
+	}
+}
+
+// PowerRail renders the Tesla-style vertical discharging/charging power bar on the left edge.
+// Centerline is 0 kW; discharge grows upward (white -> amber near DCL), charge/regen grows downward (green).
+func PowerRail(s state.Snapshot) Node {
+	return renderPowerRail(computePowerRail(s))
+}
+
+func renderPowerRail(v powerRailView) Node {
+	var svg strings.Builder
+	svg.WriteString(`<svg class="rail-svg" viewBox="0 0 64 600" preserveAspectRatio="none" aria-label="Power meter">`)
+	// Track background
+	svg.WriteString(`<rect x="26" y="24" width="12" height="552" rx="6" fill="var(--track)"/>`)
+	// Subtle quarter ticks
+	for _, ty := range []int{93, 162, 231, 369, 438, 507} {
+		fmt.Fprintf(&svg, `<line x1="16" y1="%d" x2="23" y2="%d" stroke="var(--border-hi)" stroke-width="1.5"/>`, ty, ty)
+	}
+	// Limit end-caps (DCL top, CCL bottom)
+	svg.WriteString(`<line x1="14" y1="24" x2="50" y2="24" stroke="var(--muted)" stroke-width="2" stroke-linecap="round"/>`)
+	svg.WriteString(`<line x1="14" y1="576" x2="50" y2="576" stroke="var(--pwr-chg)" stroke-width="2" stroke-linecap="round" opacity="0.65"/>`)
+	// Active discharge bar (up from center)
+	fmt.Fprintf(&svg, `<rect x="26" y="%s" width="12" height="%s" rx="4" fill="%s"/>`, v.disY, v.disH, v.disColor)
+	// Active charge/regen bar (down from center)
+	fmt.Fprintf(&svg, `<rect x="26" y="300.0" width="12" height="%s" rx="4" fill="var(--pwr-chg)"/>`, v.chgH)
+	// Zero centerline
+	svg.WriteString(`<line x1="10" y1="300" x2="54" y2="300" stroke="var(--text)" stroke-width="2.5" stroke-linecap="round"/>`)
+	svg.WriteString(`</svg>`)
+
 	return Div(Class("rail-inner"),
 		Div(Class("rail-head"),
 			Div(Class("rail-tag"), Text("DIS")),
-			Div(Class("rail-lim"), Text(dclLabel)),
+			Div(Class("rail-lim"), Text(v.dclLabel)),
 		),
 		Div(Class("rail-track"), Raw(svg.String())),
 		Div(Class("rail-foot"),
-			Div(Class("rail-lim chg"), Text(cclLabel)),
+			Div(Class("rail-lim chg"), Text(v.cclLabel)),
 			Div(Class("rail-tag chg"), Text("CHG")),
-			Div(Class(kwCls), Text(kwText)),
+			Div(Class(v.kwCls), Text(v.kwText)),
 			Div(Class("rail-unit"), Text("kW")),
-			Div(Class("rail-amp"), Text(ampText)),
+			Div(Class("rail-amp"), Text(v.ampText)),
 		),
 	)
 }
 
-// RPMGaugeSVG renders a Tesla-inspired clean 240-degree SVG motor RPM arc gauge (0-6000 RPM).
-func RPMGaugeSVG(s state.Snapshot) Node {
+type rpmGaugeView struct {
+	arcD     string
+	arcColor string
+	arcVis   string
+	valText  string
+	subText  string
+	valFill  string
+	thrW     string
+	thrVis   string
+	thrLabel string
+}
+
+func computeRPMGauge(s state.Snapshot) rpmGaugeView {
 	stale := s.Hyper.Stale()
 	const maxRPM = 6000.0
 	const cx, cy, r = 135.0, 134.0, 98.0
@@ -135,10 +182,6 @@ func RPMGaugeSVG(s state.Snapshot) Node {
 	}
 	frac := clamp01(rpm / maxRPM)
 
-	bgPath := arcPath(cx, cy, r, startDeg, startDeg+sweepDeg)
-	redStart := startDeg + sweepDeg*(5000.0/maxRPM)
-	redPath := arcPath(cx, cy, r, redStart, startDeg+sweepDeg)
-
 	arcColor := "var(--rpm-arc)"
 	if rpm >= 5200 {
 		arcColor = "var(--fault)"
@@ -146,14 +189,68 @@ func RPMGaugeSVG(s state.Snapshot) Node {
 		arcColor = "var(--warn)"
 	}
 
+	arcD := ""
+	arcVis := "hidden"
+	if !stale && frac > 0.005 {
+		arcD = arcPath(cx, cy, r, startDeg, startDeg+sweepDeg*frac)
+		arcVis = "visible"
+	}
+
+	valText := "—"
+	subText := "X1 OFFLINE"
+	valFill := "var(--muted)"
+	if !stale {
+		valText = fmt.Sprintf("%.0f", s.Hyper.MotorRPM)
+		subText = "MOTOR RPM"
+		valFill = "var(--text)"
+	}
+
+	thr := 0.0
+	thrLabel := "THR —"
+	if !stale {
+		thr = clamp01(s.Hyper.ThrottlePct / 100.0)
+		thrLabel = fmt.Sprintf("THR %.0f%%", s.Hyper.ThrottlePct)
+	}
+	thrW := "0.0"
+	thrVis := "hidden"
+	if !stale && thr > 0 {
+		thrW = fmt.Sprintf("%.1f", 160.0*thr)
+		thrVis = "visible"
+	}
+
+	return rpmGaugeView{
+		arcD:     arcD,
+		arcColor: arcColor,
+		arcVis:   arcVis,
+		valText:  valText,
+		subText:  subText,
+		valFill:  valFill,
+		thrW:     thrW,
+		thrVis:   thrVis,
+		thrLabel: thrLabel,
+	}
+}
+
+// RPMGaugeSVG renders a Tesla-inspired clean 240-degree SVG motor RPM arc gauge (0-6000 RPM).
+func RPMGaugeSVG(s state.Snapshot) Node {
+	return renderRPMGauge(computeRPMGauge(s))
+}
+
+func renderRPMGauge(v rpmGaugeView) Node {
+	const maxRPM = 6000.0
+	const cx, cy, r = 135.0, 134.0, 98.0
+	const startDeg = 160.0 // lower-left
+	const sweepDeg = 220.0 // clockwise to 380° (lower-right)
+
+	bgPath := arcPath(cx, cy, r, startDeg, startDeg+sweepDeg)
+	redStart := startDeg + sweepDeg*(5000.0/maxRPM)
+	redPath := arcPath(cx, cy, r, redStart, startDeg+sweepDeg)
+
 	var svg strings.Builder
 	svg.WriteString(`<svg class="rpm-svg" viewBox="0 0 270 218" aria-label="Motor RPM gauge">`)
 	fmt.Fprintf(&svg, `<path d="%s" fill="none" stroke="var(--track)" stroke-width="14" stroke-linecap="round"/>`, bgPath)
 	fmt.Fprintf(&svg, `<path d="%s" fill="none" stroke="var(--fault)" stroke-width="14" stroke-linecap="round" opacity="0.28"/>`, redPath)
-	if !stale && frac > 0.005 {
-		actPath := arcPath(cx, cy, r, startDeg, startDeg+sweepDeg*frac)
-		fmt.Fprintf(&svg, `<path d="%s" fill="none" stroke="%s" stroke-width="14" stroke-linecap="round"/>`, actPath, arcColor)
-	}
+	fmt.Fprintf(&svg, `<path d="%s" fill="none" stroke="%s" stroke-width="14" stroke-linecap="round" visibility="%s"/>`, v.arcD, v.arcColor, v.arcVis)
 
 	// Major ticks 0..6 (×1000)
 	for i := 0; i <= 6; i++ {
@@ -173,36 +270,28 @@ func RPMGaugeSVG(s state.Snapshot) Node {
 		fmt.Fprintf(&svg, `<text x="%.1f" y="%.1f" text-anchor="middle" fill="%s" font-size="13" font-weight="700">%d</text>`, tx, ty, stroke, i)
 	}
 
-	valText := "—"
-	subText := "X1 OFFLINE"
-	valFill := "var(--muted)"
-	if !stale {
-		valText = fmt.Sprintf("%.0f", s.Hyper.MotorRPM)
-		subText = "MOTOR RPM"
-		valFill = "var(--text)"
-	}
-	fmt.Fprintf(&svg, `<text x="%.1f" y="132" text-anchor="middle" fill="%s" font-size="42" font-weight="700" class="tnum">%s</text>`, cx, valFill, valText)
-	fmt.Fprintf(&svg, `<text x="%.1f" y="154" text-anchor="middle" fill="var(--muted)" font-size="11" font-weight="700" letter-spacing="1">%s</text>`, cx, subText)
+	fmt.Fprintf(&svg, `<text x="%.1f" y="132" text-anchor="middle" fill="%s" font-size="42" font-weight="700" class="tnum">%s</text>`, cx, v.valFill, v.valText)
+	fmt.Fprintf(&svg, `<text x="%.1f" y="154" text-anchor="middle" fill="var(--muted)" font-size="11" font-weight="700" letter-spacing="1">%s</text>`, cx, v.subText)
 
 	// Throttle bar along bottom of RPM dial
-	thr := 0.0
-	thrLabel := "THR —"
-	if !stale {
-		thr = clamp01(s.Hyper.ThrottlePct / 100.0)
-		thrLabel = fmt.Sprintf("THR %.0f%%", s.Hyper.ThrottlePct)
-	}
 	svg.WriteString(`<rect x="55" y="182" width="160" height="8" rx="4" fill="var(--track)"/>`)
-	if !stale && thr > 0 {
-		fmt.Fprintf(&svg, `<rect x="55" y="182" width="%.1f" height="8" rx="4" fill="var(--accent)"/>`, 160.0*thr)
-	}
-	fmt.Fprintf(&svg, `<text x="135" y="208" text-anchor="middle" fill="var(--muted)" font-size="12" font-weight="600">%s</text>`, thrLabel)
+	fmt.Fprintf(&svg, `<rect x="55" y="182" width="%s" height="8" rx="4" fill="var(--accent)" visibility="%s"/>`, v.thrW, v.thrVis)
+	fmt.Fprintf(&svg, `<text x="135" y="208" text-anchor="middle" fill="var(--muted)" font-size="12" font-weight="600">%s</text>`, v.thrLabel)
 	svg.WriteString(`</svg>`)
 
 	return Raw(svg.String())
 }
 
-// SOCBatterySVG renders a sleek horizontal Tesla-style battery graphic next to %SOC.
-func SOCBatterySVG(pct float64, charging, stale bool) Node {
+const socBoltPath = "M55 10 L43 26 H52 L47 38 L61 21 H52 Z"
+
+type socBatteryView struct {
+	fillW     string
+	fillColor string
+	fillVis   string
+	boltD     string
+}
+
+func computeSOCBattery(pct float64, charging, stale bool) socBatteryView {
 	p := clamp01(pct / 100.0)
 	fillColor := "var(--accent)"
 	if stale {
@@ -215,6 +304,34 @@ func SOCBatterySVG(pct float64, charging, stale bool) Node {
 	}
 
 	fillW := 86.0 * p
+	wStr := "0.0"
+	fillVis := "hidden"
+	if fillW > 0 {
+		w := fillW
+		if w < 6 {
+			w = 6
+		}
+		wStr = fmt.Sprintf("%.1f", w)
+		fillVis = "visible"
+	}
+	boltD := ""
+	if charging && !stale {
+		boltD = socBoltPath
+	}
+	return socBatteryView{
+		fillW:     wStr,
+		fillColor: fillColor,
+		fillVis:   fillVis,
+		boltD:     boltD,
+	}
+}
+
+// SOCBatterySVG renders a sleek horizontal Tesla-style battery graphic next to %SOC.
+func SOCBatterySVG(pct float64, charging, stale bool) Node {
+	return renderSOCBattery(computeSOCBattery(pct, charging, stale))
+}
+
+func renderSOCBattery(v socBatteryView) Node {
 	var svg strings.Builder
 	svg.WriteString(`<svg class="batt-svg" viewBox="0 0 116 48" width="116" height="48" aria-label="Battery level">`)
 	// Outer shell
@@ -222,17 +339,9 @@ func SOCBatterySVG(pct float64, charging, stale bool) Node {
 	// Positive terminal cap
 	svg.WriteString(`<rect x="103" y="15" width="9" height="18" rx="3.5" fill="var(--border-hi)"/>`)
 	// Charge fill
-	if fillW > 0 {
-		w := fillW
-		if w < 6 {
-			w = 6
-		}
-		fmt.Fprintf(&svg, `<rect x="8" y="10" width="%.1f" height="28" rx="6" fill="%s"/>`, w, fillColor)
-	}
+	fmt.Fprintf(&svg, `<rect x="8" y="10" width="%s" height="28" rx="6" fill="%s" visibility="%s"/>`, v.fillW, v.fillColor, v.fillVis)
 	// Charging bolt overlay (high-contrast at any SOC in both dark & light themes)
-	if charging && !stale {
-		svg.WriteString(`<path d="M55 10 L43 26 H52 L47 38 L61 21 H52 Z" fill="var(--text)" stroke="var(--bg)" stroke-width="1.5" stroke-linejoin="round"/>`)
-	}
+	fmt.Fprintf(&svg, `<path d="%s" fill="var(--text)" stroke="var(--bg)" stroke-width="1.5" stroke-linejoin="round"/>`, v.boltD)
 	svg.WriteString(`</svg>`)
 	return Raw(svg.String())
 }
@@ -307,8 +416,9 @@ func diagnoseJ1772(s state.Snapshot) j1772Diag {
 		}
 	}
 	if !o.PackStale() {
-		d.Stages[4].Detail = fmt.Sprintf("%.1fV %.1fA", o.PackV, o.PackA)
-		if o.PackA < -0.5 {
+		pa := displayPackA(o.PackA)
+		d.Stages[4].Detail = fmt.Sprintf("%.1fV %.1fA", o.PackV, pa)
+		if pa < -0.5 {
 			d.Stages[4].Status = stActive
 		} else {
 			d.Stages[4].Status = stOK
@@ -477,8 +587,40 @@ func onOff(b bool) string {
 
 // J1772Diagram renders the inline SVG charging state schematic, 0-4 state stepper, and diagnostic callout.
 func J1772Diagram(s state.Snapshot) Node {
-	d := diagnoseJ1772(s)
+	return renderJ1772Diagram(diagnoseJ1772(s))
+}
 
+func j1772ArrowColor(cur, next nodeStatus) string {
+	if cur == stActive && (next == stActive || next == stOK) {
+		return "var(--pwr-chg)"
+	}
+	if cur == stFault || next == stFault {
+		return "var(--fault)"
+	}
+	if cur == stWarn || next == stWarn {
+		return "var(--warn)"
+	}
+	return "var(--border-hi)"
+}
+
+func j1772StepClass(plugState, n int) string {
+	cls := "jstep"
+	if plugState == n {
+		switch n {
+		case 0:
+			cls += " fault"
+		case 2, 3:
+			cls += " warn"
+		case 4:
+			cls += " active"
+		default:
+			cls += " on"
+		}
+	}
+	return cls
+}
+
+func renderJ1772Diagram(d j1772Diag) Node {
 	var svg strings.Builder
 	svg.WriteString(`<svg class="j1772-svg" viewBox="0 0 820 112" aria-label="J1772 charging state diagram">`)
 	// 5 boxes across 820 px: width 140, gap 24 -> 5*140 + 4*24 = 796, left margin 12.
@@ -497,14 +639,7 @@ func J1772Diagram(s state.Snapshot) Node {
 			ax1 := x + boxW + 2
 			ax2 := x + boxW + gap - 4
 			ay := boxY + boxH/2
-			arrowStroke := "var(--border-hi)"
-			if st.Status == stActive && (d.Stages[i+1].Status == stActive || d.Stages[i+1].Status == stOK) {
-				arrowStroke = "var(--pwr-chg)"
-			} else if st.Status == stFault || d.Stages[i+1].Status == stFault {
-				arrowStroke = "var(--fault)"
-			} else if st.Status == stWarn || d.Stages[i+1].Status == stWarn {
-				arrowStroke = "var(--warn)"
-			}
+			arrowStroke := j1772ArrowColor(st.Status, d.Stages[i+1].Status)
 			fmt.Fprintf(&svg, `<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="%s" stroke-width="2.5" stroke-linecap="round"/>`, ax1, ay, ax2-4, ay, arrowStroke)
 			fmt.Fprintf(&svg, `<path d="M%d %d L%d %d L%d %d Z" fill="%s"/>`, ax2-5, ay-5, ax2+1, ay, ax2-5, ay+5, arrowStroke)
 		}
@@ -524,26 +659,16 @@ func J1772Diagram(s state.Snapshot) Node {
 	}
 	steps := make([]Node, 0, len(stateLabels))
 	for _, sl := range stateLabels {
-		cls := "jstep"
-		if d.PlugState == sl.n {
-			switch sl.n {
-			case 0:
-				cls += " fault"
-			case 2, 3:
-				cls += " warn"
-			case 4:
-				cls += " active"
-			default:
-				cls += " on"
-			}
-		}
+		cls := j1772StepClass(d.PlugState, sl.n)
 		steps = append(steps, Span(Class(cls), Text(sl.text)))
 	}
 
 	return Div(Class("j1772-wrap"),
 		Div(Class("j1772-steps"), Group(steps)),
 		Raw(svg.String()),
-		Div(Class("j1772-callout tone-"+string(d.CalloutTone)), Text(d.Callout)),
+		Div(Class("j1772-callout tone-"+string(d.CalloutTone)),
+			Text(d.Callout),
+		),
 	)
 }
 

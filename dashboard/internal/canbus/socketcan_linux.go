@@ -6,19 +6,15 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net"
-	"os"
 	"syscall"
 	"unsafe"
 )
 
 const (
-	afCAN       = 29
-	pfCAN       = 29
-	sockRaw     = 3
-	canRaw      = 1
-	canMTU      = 16
-	solCANRaw   = 101
-	canRawFilter = 1
+	afCAN   = 29
+	sockRaw = 3
+	canRaw  = 1
+	canMTU  = 16
 )
 
 type sockaddrCAN struct {
@@ -28,8 +24,7 @@ type sockaddrCAN struct {
 }
 
 type socketBus struct {
-	fd   int
-	name string
+	fd int
 }
 
 func openSocketCAN(iface string) (Bus, error) {
@@ -55,7 +50,7 @@ func openSocketCAN(iface string) (Bus, error) {
 		syscall.Close(fd)
 		return nil, fmt.Errorf("bind %s: %w", iface, errno)
 	}
-	return &socketBus{fd: fd, name: iface}, nil
+	return &socketBus{fd: fd}, nil
 }
 
 func (b *socketBus) Receive() (Frame, error) {
@@ -80,22 +75,6 @@ func (b *socketBus) Receive() (Frame, error) {
 	return FrameFromRaw(canID, data), nil
 }
 
-func (b *socketBus) Send(f Frame) error {
-	buf := make([]byte, canMTU)
-	binary.LittleEndian.PutUint32(buf[0:4], EncodeCANID(f.ID, f.Ext))
-	dlc := len(f.Data)
-	if dlc > 8 {
-		dlc = 8
-	}
-	buf[4] = byte(dlc)
-	copy(buf[8:], f.Data[:dlc])
-	_, err := syscall.Write(b.fd, buf)
-	return err
-}
-
 func (b *socketBus) Close() error {
 	return syscall.Close(b.fd)
 }
-
-// Ensure we can open /dev for diagnostics if needed.
-var _ = os.Open

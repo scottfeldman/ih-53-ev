@@ -6,30 +6,50 @@
 #   0x6B2 Ah/DOD/SOH/cycles/avg temp
 #   0x6B3 open V/summed V/resistance/12 V
 #   0x6B4 J1772 plug state/AC current/AC power/AC voltage
+#   0x6B5 trouble codes
 #   0x36  cell broadcast
 #
 # HyPer: program TPDOs in TAU SmartView. Do not add Node ID to the ID.
 #   Words are little-endian. Temps use SmartView's +40 °C offset.
+#
+# This file is the only place the layouts live: the gauges and the CAN tab both
+# decode from it. Restart the dashboard after editing. Unknown names stop it
+# from starting; see journalctl -u ih53ev-dashboard.
+#
+# Message: id, ext (29-bit), endian (be/le), checksum (verify byte 7),
+#   format (CAN tab text), rate_ms (a note only, not used).
+# Field: byte, type (u8/i8/u16/i16), value = raw * scale + add.
+#   bit/width  read only these bits, counted from the least significant (width 1)
+#   is         1 if the raw bits equal this, else 0
+#   names      text for values 0, 1, 2…, shown by {field:name} in format
+#   fault      the bit is a trouble code; {faults} in format lists the active ones
 
 orion:
   stale_timeout_ms: 2000
-  # Utility: OBD2 ECU 0x7E3 (reply 0x7EB). J1939 source 0xF3 → TSM status 0x18EBF340.
-  obd2_id: 0x7E3
-  j1939_sa: 0xF3
   messages:
     - id: 0x6B0
       rate_ms: 104
       endian: be
+      format: "pack  {pack_a:.1f} A  {pack_v:.1f} V  SOC {soc_pct:.0f}%  rel 0x{relay_state:04X}"
       fields:
         - { name: pack_a, byte: 0, type: i16, scale: 0.1, unit: A }
         - { name: pack_v, byte: 2, type: u16, scale: 0.1, unit: V }
         - { name: soc_pct, byte: 4, type: u8, scale: 0.5, unit: "%" }
-        - { name: relay_state, byte: 5, type: u16, scale: 1 }
+        - { name: relay_state, byte: 5, type: u16, scale: 1 } # whole word, CAN tab only
+        - { name: discharge_relay, byte: 5, type: u16, bit: 0 }
+        - { name: charge_relay, byte: 5, type: u16, bit: 1 }
+        - { name: charger_safety, byte: 5, type: u16, bit: 2 }
+        - { name: mil_active, byte: 5, type: u16, bit: 3 }
+        - { name: always_on, byte: 5, type: u16, bit: 5 }
+        - { name: ready_power, byte: 5, type: u16, bit: 6 }
+        - { name: charge_power, byte: 5, type: u16, bit: 7 }
+        - { name: charge_mode, byte: 5, type: u16, bit: 10 }
         # byte 7 Checksum
 
     - id: 0x6B1
-      rate_ms: 104
+      rate_ms: 504
       endian: be
+      format: "DCL {dcl:d} A  CCL {ccl:d} A  T {low_temp_c:d}…{high_temp_c:d} °C"
       fields:
         - { name: dcl, byte: 0, type: u16, scale: 1, unit: A }
         - { name: ccl, byte: 2, type: u16, scale: 1, unit: A }
@@ -38,8 +58,9 @@ orion:
         # byte 6 Blank, byte 7 Checksum
 
     - id: 0x6B2
-      rate_ms: 104
+      rate_ms: 1000
       endian: be
+      format: "Ah {pack_ah:.1f}  DOD {dod_pct:.0f}%  SOH {soh_pct:d}%  cycles {pack_cycles:d}  Tavg {avg_temp_c:d}°C"
       fields:
         - { name: pack_ah, byte: 0, type: u16, scale: 0.1, unit: Ah }
         - { name: dod_pct, byte: 2, type: u8, scale: 0.5, unit: "%" }
@@ -49,8 +70,9 @@ orion:
         # byte 7 Checksum
 
     - id: 0x6B3
-      rate_ms: 104
+      rate_ms: 1000
       endian: be
+      format: "open {pack_open_v:.1f} V  sum {pack_summed_v:.2f} V  R {pack_resistance_ohm:.3f} Ω  12V {supply_v:.1f} V"
       fields:
         - { name: pack_open_v, byte: 0, type: u16, scale: 0.1, unit: V }
         - { name: pack_summed_v, byte: 2, type: u16, scale: 0.01, unit: V }
@@ -59,27 +81,100 @@ orion:
         # byte 7 Checksum
 
     - id: 0x6B4
-      rate_ms: 104
+      rate_ms: 504
       endian: be
+      format: "J1772  S{j1772_plug_state:d} {j1772_plug_state:name}  {j1772_ac_limit_a:d} A  {j1772_ac_power_w:d} W  {j1772_ac_v:.1f} V"
       fields:
-        - { name: j1772_plug_state, byte: 0, type: u8, scale: 1 }
+        - { name: j1772_plug_state, byte: 0, type: u8, scale: 1, names: [err, disc, abort, ready, charging] }
         - { name: j1772_ac_limit_a, byte: 1, type: u16, scale: 1, unit: A }
         - { name: j1772_ac_power_w, byte: 3, type: u16, scale: 1, unit: W }
         - { name: j1772_ac_v, byte: 5, type: u16, scale: 0.1, unit: V }
         # byte 7 Checksum
 
+    # Trouble codes, one bit each. In the Orion utility dropdown these are
+    # DTC Flags #1 and DTC Flags #2 (the help pages call them DTC Status).
+    #   bytes 0-1 DTC Flags #1, length 2, big-endian
+    #   bytes 2-3 DTC Flags #2, length 2, big-endian
+    #   byte 4 Custom Flag, bit #1 = Charge Interlock (P0ACA has no flag bit)
+    #   bytes 5-6 Blank, byte 7 Checksum
+    # Length must be 2: length 1 drops the high byte of each field.
+    # P0A01 and P0A03 (pack voltage sensor) have no bit; the BMS 2 sums cells instead.
+    - id: 0x6B5
+      rate_ms: 504
+      endian: be
+      format: "DTC  {faults}"
+      fields:
+        - { name: P0A07, byte: 0, type: u16, bit: 0, fault: Discharge Limit Enforcement Fault }
+        - { name: P0A08, byte: 0, type: u16, bit: 1, fault: Charger Safety Relay Fault }
+        - { name: P0A09, byte: 0, type: u16, bit: 2, fault: Internal Hardware Fault }
+        - { name: P0A0A, byte: 0, type: u16, bit: 3, fault: Internal Heatsink Thermistor Fault }
+        - { name: P0A0B, byte: 0, type: u16, bit: 4, fault: Internal Software Fault }
+        - { name: P0A0C, byte: 0, type: u16, bit: 5, fault: Highest Cell Voltage Too High Fault }
+        - { name: P0A0E, byte: 0, type: u16, bit: 6, fault: Lowest Cell Voltage Too Low Fault }
+        - { name: P0A10, byte: 0, type: u16, bit: 7, fault: Pack Too Hot Fault }
+        - { name: P0A95, byte: 0, type: u16, bit: 8, fault: High Voltage Interlock Signal Fault }
+        - { name: P0AA1, byte: 0, type: u16, bit: 9, fault: Precharge Circuit Malfunction }
+        - { name: P0A11, byte: 0, type: u16, bit: 10, fault: Abnormal State of Charge Behavior }
+        - { name: P0A1F, byte: 2, type: u16, bit: 0, fault: Internal Cell Communication Fault }
+        - { name: P0A12, byte: 2, type: u16, bit: 1, fault: Cell Balancing Stuck Off }
+        - { name: P0A80, byte: 2, type: u16, bit: 2, fault: Weak Cell Fault }
+        - { name: P0AFA, byte: 2, type: u16, bit: 3, fault: Low Cell Voltage Fault }
+        - { name: P0A04, byte: 2, type: u16, bit: 4, fault: Open Wiring Fault }
+        - { name: P0AC0, byte: 2, type: u16, bit: 5, fault: Current Sensor Fault }
+        - { name: P0A0D, byte: 2, type: u16, bit: 6, fault: Cell Voltage Over 5V Fault }
+        - { name: P0A0F, byte: 2, type: u16, bit: 7, fault: Cell ASIC Fault }
+        - { name: P0A02, byte: 2, type: u16, bit: 8, fault: Weak Pack Fault }
+        - { name: P0A81, byte: 2, type: u16, bit: 9, fault: Fan Monitor Fault }
+        - { name: P0A9C, byte: 2, type: u16, bit: 10, fault: Battery Thermistor Fault }
+        - { name: U0100, byte: 2, type: u16, bit: 11, fault: External Communication Fault }
+        - { name: P0560, byte: 2, type: u16, bit: 12, fault: Redundant Power Supply Fault }
+        - { name: P0AA6, byte: 2, type: u16, bit: 13, fault: High Voltage Isolation Fault }
+        - { name: P0A05, byte: 2, type: u16, bit: 14, fault: Input Power Supply Fault }
+        - { name: P0A06, byte: 2, type: u16, bit: 15, fault: Charge Limit Enforcement Fault }
+        - { name: P0ACA, byte: 4, type: u8, bit: 0, fault: Charge Interlock Fault }
+
   # Orion utility → CANBUS Settings → Enable Battery Cell Broadcast on CAN1.
   cell_broadcast:
     id: 0x36
+    stale_timeout_ms: 3000
     modules: 5
     taps_per_module: 6
-    cell_count: 30
+    endian: be
+    checksum: true
+    format: "cell {cell_id:d}  {cell_v:.3f} V  {cell_ir_mohm:.2f} mΩ  {cell_shunting:name}"
+    fields:
+      - { name: cell_id, byte: 0, type: u8 }
+      - { name: cell_v, byte: 1, type: u16, scale: 0.0001, unit: V }
+      - { name: cell_shunting, byte: 3, type: u16, bit: 15, names: ["", shunt] }
+      - { name: cell_ir_mohm, byte: 3, type: u16, bit: 0, width: 15, scale: 0.01, unit: mΩ }
+      - { name: cell_open_v, byte: 5, type: u16, scale: 0.0001, unit: V }
+
+# TSM2500 status, listen-only. ID is 0x18EB<BMS J1939 address F3><charger 40>.
+# Status flags are 2-bit codes.
+charger:
+  stale_timeout_ms: 2000
+  messages:
+    - id: 0x18EBF340
+      ext: true
+      endian: le
+      format: "TSM2500  {charging:name}  {output_v:.1f} V  {output_a:.1f} A  {temp_c:.0f}°C"
+      fields:
+        - { name: high_temp_prot, byte: 0, type: u8, bit: 6, width: 2, is: 1 }
+        - { name: input_voltage_err, byte: 0, type: u8, bit: 4, width: 2, is: 1 }
+        - { name: hardware_error, byte: 0, type: u8, bit: 2, width: 2, is: 1 }
+        - { name: comm_error, byte: 0, type: u8, bit: 0, width: 2, is: 1 }
+        - { name: battery_connected, byte: 1, type: u8, bit: 2, width: 2, is: 0 }
+        - { name: charging, byte: 1, type: u8, bit: 0, width: 2, is: 0, names: [idle, charging] }
+        - { name: output_v, byte: 2, type: u16, scale: 0.1, unit: V }
+        - { name: output_a, byte: 4, type: u16, scale: 0.1, add: -3200, unit: A }
+        - { name: temp_c, byte: 6, type: u8, scale: 1, add: -40, unit: "°C" }
 
 hyper:
   stale_timeout_ms: 1000
   tpdos:
     - id: 0x190
       rate_ms: 50
+      format: "X1  {motor_rpm:d} rpm  thr {throttle_pct:d}%  inv {inverter_temp_c:d}°C  mot {motor_temp_c:d}°C"
       fields:
         - { name: motor_rpm, byte: 0, type: i16, scale: 1, unit: rpm }
         - { name: throttle_pct, byte: 2, type: u8, scale: 1, unit: "%" }
@@ -90,6 +185,7 @@ hyper:
 
     - id: 0x191
       rate_ms: 100
+      format: "X1  bus {dc_bus_v:.1f} V  {dc_bus_a:.1f} A"
       fields:
         - { name: dc_bus_v, byte: 0, type: i16, scale: 0.1, unit: V }
         - { name: dc_bus_a, byte: 2, type: i16, scale: 0.1, unit: A }
@@ -97,6 +193,15 @@ hyper:
 
     - id: 0x192
       rate_ms: 200
+      format: "X1  {vehicle_speed_mph:.1f} mph  key {key_switch_v:.2f} V"
       fields:
         - { name: vehicle_speed_mph, byte: 0, type: i16, scale: 0.1, unit: mph }
         - { name: key_switch_v, byte: 2, type: i16, scale: 0.01, unit: V }
+
+# Frames the dash only names in the CAN tab.
+labels:
+  - { id: 0x76, format: "thermistor broadcast" }
+  - { id: 0x7E3, format: "OBD2 request" } # Orion utility; the dash never sends these
+  - { id: 0x7DF, format: "OBD2 request" }
+  - { id: 0x7EB, format: "OBD2 reply" }
+  - { id: 0x18E540F3, ext: true, format: "BMS→charger setpoint" } # never transmit this

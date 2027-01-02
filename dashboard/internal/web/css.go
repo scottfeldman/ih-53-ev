@@ -96,7 +96,7 @@ html, body {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .fault-banner.tone-fault .fault-banner-text { color: var(--fault); }
-body:has(.fault-banner.tone-fault)::after {
+body.has-fault::after {
   content: "";
   pointer-events: none;
   position: fixed;
@@ -146,6 +146,8 @@ body:has(.fault-banner.tone-fault)::after {
   min-height: 38px; min-width: 78px; padding: 0 16px;
   border: 0; border-radius: 9px; background: transparent; color: var(--muted);
   font-size: 0.95rem; font-weight: 700; cursor: pointer; font-family: inherit;
+  display: inline-flex; align-items: center; justify-content: center;
+  text-decoration: none;
 }
 .tab.active {
   background: var(--card); color: var(--text);
@@ -249,7 +251,6 @@ body:has(.fault-banner.tone-fault)::after {
   padding: 4px 10px; border-radius: 999px;
   background: var(--track); color: var(--muted);
 }
-.src-pill.ok { background: var(--tint-ok); color: var(--accent); }
 .speed-hero {
   display: flex; align-items: baseline; gap: 10px;
   padding: 6px 0;
@@ -322,7 +323,6 @@ body:has(.fault-banner.tone-fault)::after {
   gap: 10px; flex-wrap: wrap;
 }
 .sum-title { display: flex; align-items: center; gap: 10px; }
-.sum-right { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .sum-meta { font-size: 0.92rem; font-weight: 700; color: var(--muted); }
 .exp-card[open] .summary-pills { display: none; }
 .bms-sum { display: flex; flex-direction: column; gap: 8px; }
@@ -412,16 +412,13 @@ body:has(.fault-banner.tone-fault)::after {
   color: var(--muted); font-size: 0.62rem; font-weight: 600;
   line-height: 1.15; text-align: center;
 }
-.rpill.on.fault { background: var(--tint-fault); border-color: var(--fault); color: var(--fault); }
 .btn {
   min-height: 44px; padding: 10px 18px; border: 0; border-radius: 12px;
   font-size: 0.95rem; font-weight: 700; cursor: pointer; font-family: inherit;
   background: var(--track); color: var(--text);
 }
 .btn.sm { min-height: 38px; padding: 7px 14px; font-size: 0.88rem; }
-.btn.danger { background: var(--fault); color: #ffffff; }
 .note { color: var(--muted); font-size: 0.86rem; margin: 12px 0 0; }
-.note.inline { margin: 0; }
 
 /* Overhead energy-flow diagram */
 .energy-card { padding: 14px 16px 10px; }
@@ -457,33 +454,33 @@ body:has(.fault-banner.tone-fault)::after {
   fill: var(--muted); font-size: 9px; font-weight: 700;
   text-anchor: middle;
 }
-.energy-card:has(.mode-drive.flowing) .ef-flow.ef-drive,
-.energy-card:has(.mode-regen.flowing) .ef-flow.ef-regen,
-.energy-card:has(.mode-charge.flowing) .ef-flow.ef-ac,
-.energy-card:has(.mode-charge.flowing) .ef-flow.ef-chg,
-.energy-card:has(.dcdc-on.flowing) .ef-flow.ef-lv {
+.energy-card.mode-drive.flowing .ef-flow.ef-drive,
+.energy-card.mode-regen.flowing .ef-flow.ef-regen,
+.energy-card.mode-charge.flowing .ef-flow.ef-ac,
+.energy-card.mode-charge.flowing .ef-flow.ef-chg,
+.energy-card.dcdc-on.flowing .ef-flow.ef-lv {
   opacity: 1;
-  animation: ef-flow 0.7s linear infinite;
+  animation: ef-flow 0.8s steps(4, end) infinite;
 }
-.energy-card:has(.mode-drive) .ef-flow.ef-drive { stroke: var(--pwr-dis); }
-.energy-card:has(.mode-regen) .ef-flow.ef-regen,
-.energy-card:has(.mode-charge) .ef-flow.ef-ac,
-.energy-card:has(.mode-charge) .ef-flow.ef-chg { stroke: var(--pwr-chg); }
-.energy-card:has(.x1-off) .ef-motor rect { stroke: var(--border); }
-.energy-card:has(.x1-off) .ef-motor .ef-title,
-.energy-card:has(.x1-off) .ef-motor .ef-sub { fill: var(--muted); }
-.energy-card:has(.dcdc-on) .ef-flow.ef-lv { stroke: var(--warn); }
-.energy-card:has(.mode-drive) .ef-motor rect,
-.energy-card:has(.mode-drive) .ef-pack rect { stroke: var(--pwr-dis); }
-.energy-card:has(.mode-regen) .ef-motor rect,
-.energy-card:has(.mode-regen) .ef-pack rect,
-.energy-card:has(.mode-charge) .ef-j1772 rect,
-.energy-card:has(.mode-charge) .ef-chg-box rect,
-.energy-card:has(.mode-charge) .ef-pack rect { stroke: var(--pwr-chg); }
-.energy-card:has(.dcdc-on) .ef-dcdc rect,
-.energy-card:has(.dcdc-on) .ef-12v rect { stroke: var(--warn); }
-.energy-card:has(.moving) .ef-wheel.rear {
-  animation: ef-spin 0.55s linear infinite;
+.energy-card.mode-drive .ef-flow.ef-drive { stroke: var(--pwr-dis); }
+.energy-card.mode-regen .ef-flow.ef-regen,
+.energy-card.mode-charge .ef-flow.ef-ac,
+.energy-card.mode-charge .ef-flow.ef-chg { stroke: var(--pwr-chg); }
+.energy-card.x1-off .ef-motor rect { stroke: var(--border); }
+.energy-card.x1-off .ef-motor .ef-title,
+.energy-card.x1-off .ef-motor .ef-sub { fill: var(--muted); }
+.energy-card.dcdc-on .ef-flow.ef-lv { stroke: var(--warn); }
+.energy-card.mode-drive .ef-motor rect,
+.energy-card.mode-drive .ef-pack rect { stroke: var(--pwr-dis); }
+.energy-card.mode-regen .ef-motor rect,
+.energy-card.mode-regen .ef-pack rect,
+.energy-card.mode-charge .ef-j1772 rect,
+.energy-card.mode-charge .ef-chg-box rect,
+.energy-card.mode-charge .ef-pack rect { stroke: var(--pwr-chg); }
+.energy-card.dcdc-on .ef-dcdc rect,
+.energy-card.dcdc-on .ef-12v rect { stroke: var(--warn); }
+.energy-card.moving .ef-wheel.rear {
+  animation: ef-spin 0.6s steps(8, end) infinite;
   transform-box: fill-box; transform-origin: center;
 }
 @keyframes ef-flow { to { stroke-dashoffset: -20; } }
@@ -524,6 +521,7 @@ body:has(.fault-banner.tone-fault)::after {
 .cell.bal { background: var(--cell-bal-bg); color: var(--cell-bal-fg); border-color: var(--fault); }
 .cell.lo { outline: 2.5px solid var(--warn); outline-offset: -1px; }
 .cell.stale { color: var(--cell-stale-fg); background: var(--cell-stale-bg); font-weight: 500; }
+.cell-slot { display: block; min-width: 0; }
 .cell-delta {
   display: flex; align-items: center; justify-content: flex-end;
   font-size: 0.9rem; font-weight: 700; color: var(--muted);
@@ -630,7 +628,7 @@ body.dash-lost::after { display: none; }
     padding-top: 10px;
     padding-bottom: 10px;
   }
-  .top-center:not(:has(.fault-banner)) { display: none; }
+  body:not(.has-fault) .top-center { display: none; }
 }
 
 /* Responsive fallback for smaller dev windows */

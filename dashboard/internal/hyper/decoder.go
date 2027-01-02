@@ -1,50 +1,33 @@
 package hyper
 
 import (
-	"encoding/binary"
 	"fmt"
 	"time"
 
 	"github.com/sfeldma/ih-53-ev/dashboard/internal/canbus"
+	"github.com/sfeldma/ih-53-ev/dashboard/internal/layout"
 	"github.com/sfeldma/ih-53-ev/dashboard/internal/state"
 )
 
-// Field describes one value packed into a TPDO payload.
-type Field struct {
-	Name  string  `yaml:"name"`
-	Byte  int     `yaml:"byte"`
-	Type  string  `yaml:"type"` // u8, i16, u16
-	Scale float64 `yaml:"scale"`
-	Add   float64 `yaml:"add"`
-	Unit  string  `yaml:"unit"`
-}
-
-// TPDO is one configurable transmit PDO.
-type TPDO struct {
-	ID     uint32  `yaml:"id"`
-	RateMS int     `yaml:"rate_ms"`
-	Fields []Field `yaml:"fields"`
-}
-
 // Map is the hyper: section of canmap.yaml.
 type Map struct {
-	TPDOs          []TPDO `yaml:"tpdos"`
-	StaleTimeoutMS int    `yaml:"stale_timeout_ms"`
+	TPDOs          []layout.Message `yaml:"tpdos"`
+	StaleTimeoutMS int              `yaml:"stale_timeout_ms"`
+}
+
+var tpdoFields = []string{
+	"motor_rpm", "throttle_pct", "fault_code", "fault_level",
+	"inverter_temp_c", "motor_temp_c", "dc_bus_v", "dc_bus_a", "system_flags",
+	"vehicle_speed_mph", "key_switch_v",
 }
 
 func (m *Map) Normalize() error {
-	if m.StaleTimeoutMS == 0 {
-		m.StaleTimeoutMS = 1000
+	if m.StaleTimeoutMS <= 0 {
+		return fmt.Errorf("stale_timeout_ms is required")
 	}
 	for i := range m.TPDOs {
-		if m.TPDOs[i].ID == 0 {
-			return fmt.Errorf("tpdo %d: missing id", i)
-		}
-		for j := range m.TPDOs[i].Fields {
-			f := &m.TPDOs[i].Fields[j]
-			if f.Scale == 0 {
-				f.Scale = 1
-			}
+		if err := m.TPDOs[i].Normalize("le", tpdoFields); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -52,29 +35,30 @@ func (m *Map) Normalize() error {
 
 // Decoder applies HyPer TPDO layouts to VehicleState.
 type Decoder struct {
-	byID map[uint32]TPDO
+	byID map[uint32]*layout.Message
 }
 
 func NewDecoder(m *Map) *Decoder {
-	d := &Decoder{byID: make(map[uint32]TPDO, len(m.TPDOs))}
-	for _, t := range m.TPDOs {
-		d.byID[t.ID] = t
+	d := &Decoder{byID: make(map[uint32]*layout.Message, len(m.TPDOs))}
+	for i := range m.TPDOs {
+		d.byID[m.TPDOs[i].ID] = &m.TPDOs[i]
 	}
 	return d
 }
 
+func (d *Decoder) Has(f canbus.Frame) bool {
+	tpdo, ok := d.byID[f.ID]
+	return ok && f.Ext == tpdo.Ext
+}
+
 func (d *Decoder) Apply(vs *state.VehicleState, f canbus.Frame) bool {
 	tpdo, ok := d.byID[f.ID]
-	if !ok {
+	if !ok || f.Ext != tpdo.Ext {
 		return false
 	}
-	vals := make(map[string]float64, len(tpdo.Fields))
-	for _, field := range tpdo.Fields {
-		v, err := readField(f.Data, field)
-		if err != nil {
-			return false
-		}
-		vals[field.Name] = v
+	vals, err := tpdo.Decode(f.Data)
+	if err != nil {
+		return false
 	}
 	now := time.Now()
 	vs.UpdateHyper(func(h *state.HyperState) {
@@ -114,28 +98,4 @@ func (d *Decoder) Apply(vs *state.VehicleState, f canbus.Frame) bool {
 		h.SeenAt = now
 	})
 	return true
-}
-
-func readField(data []byte, f Field) (float64, error) {
-	switch f.Type {
-	case "u8":
-		if f.Byte >= len(data) {
-			return 0, fmt.Errorf("%s: short frame", f.Name)
-		}
-		return float64(data[f.Byte])*f.Scale + f.Add, nil
-	case "i16":
-		if f.Byte+1 >= len(data) {
-			return 0, fmt.Errorf("%s: short frame", f.Name)
-		}
-		raw := int16(binary.LittleEndian.Uint16(data[f.Byte : f.Byte+2]))
-		return float64(raw)*f.Scale + f.Add, nil
-	case "u16":
-		if f.Byte+1 >= len(data) {
-			return 0, fmt.Errorf("%s: short frame", f.Name)
-		}
-		raw := binary.LittleEndian.Uint16(data[f.Byte : f.Byte+2])
-		return float64(raw)*f.Scale + f.Add, nil
-	default:
-		return 0, fmt.Errorf("%s: unknown type %q", f.Name, f.Type)
-	}
 }

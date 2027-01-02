@@ -10,8 +10,22 @@ import (
 	"testing"
 	"time"
 
+	. "github.com/maragudk/gomponents"
+
 	"github.com/sfeldma/ih-53-ev/dashboard/internal/state"
 )
+
+func renderHTML(t *testing.T, n Node) string {
+	t.Helper()
+	if n == nil {
+		return ""
+	}
+	var b strings.Builder
+	if err := n.Render(&b); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
 
 func TestDiagnoseJ1772States(t *testing.T) {
 	now := time.Now()
@@ -80,17 +94,11 @@ func TestSPAPagesAndPartials(t *testing.T) {
 	vs := &state.VehicleState{}
 	vs.Demo()
 	srv := New(vs)
+	defer srv.Shutdown()
 
 	routes := []string{
-		"/", "/can", "/schematic", "/views/dash", "/views/can", "/views/schematic", "/schematic.pdf",
-		"/partials/topbar", "/partials/power-rail", "/partials/drive", "/partials/soc",
-		"/partials/charge-sum", "/partials/charge-flow",
-		"/partials/motor-sum", "/partials/motor-detail",
-		"/partials/relays-sum", "/partials/relays-detail",
-		"/partials/bms-sum", "/partials/bms-detail",
-		"/partials/fault-banner",
-		"/partials/pack-sum", "/partials/pack-detail",
-		"/partials/energy", "/partials/cells", "/partials/cell/0", "/partials/can",
+		"/", "/can", "/schematic", "/schematic.pdf",
+		"/partials/cell/0", "/partials/can",
 	}
 	for _, r := range routes {
 		req := httptest.NewRequest(http.MethodGet, r, nil)
@@ -155,13 +163,8 @@ func TestSPAPagesAndPartials(t *testing.T) {
 		t.Fatal("dash should stay read-only for faults")
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "/partials/relays-detail", nil)
-	resp, err = srv.app.Test(req, -1)
-	if err != nil {
-		t.Fatalf("GET relays-detail: %v", err)
-	}
-	body, _ = io.ReadAll(resp.Body)
-	detail := string(body)
+	snap := vs.Snapshot()
+	detail := renderHTML(t, RelaysDetail(snap))
 	for _, want := range []string{
 		"RELAY STATUS", "VEHICLE",
 		"Discharge Enable", "Charge Enable", "Charger Safety",
@@ -183,26 +186,14 @@ func TestSPAPagesAndPartials(t *testing.T) {
 		t.Fatal("relays detail should only show relay and contactor state")
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "/partials/bms-detail", nil)
-	resp, err = srv.app.Test(req, -1)
-	if err != nil {
-		t.Fatalf("GET bms-detail: %v", err)
-	}
-	body, _ = io.ReadAll(resp.Body)
-	bms := string(body)
+	bms := renderHTML(t, BMSDetail(snap))
 	for _, want := range []string{"BMS FLAGS", "Always-On Power", "Ready Power", "Charge Power", "Charge Mode", "BMS 12V"} {
 		if !strings.Contains(bms, want) {
 			t.Fatalf("bms detail missing %q: %s", want, bms)
 		}
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "/partials/bms-sum", nil)
-	resp, err = srv.app.Test(req, -1)
-	if err != nil {
-		t.Fatalf("GET bms-sum: %v", err)
-	}
-	body, _ = io.ReadAll(resp.Body)
-	bmsSum := string(body)
+	bmsSum := renderHTML(t, BMSSummary(snap))
 	if !strings.Contains(bmsSum, `class="bms-sum"`) || !strings.Contains(bmsSum, `class="sum-meta tnum bms-sum-v"`) {
 		t.Fatalf("bms summary missing header voltage layout: %s", bmsSum)
 	}
@@ -210,52 +201,23 @@ func TestSPAPagesAndPartials(t *testing.T) {
 		t.Fatal("bms summary should keep the labeled 12V readout in the expanded body")
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "/partials/fault-banner", nil)
-	resp, err = srv.app.Test(req, -1)
-	if err != nil {
-		t.Fatalf("GET fault-banner: %v", err)
-	}
-	body, _ = io.ReadAll(resp.Body)
-	banner := string(body)
-	if strings.TrimSpace(banner) != "" {
+	if banner := renderHTML(t, FaultBanner(snap)); strings.TrimSpace(banner) != "" {
 		t.Fatalf("healthy fault banner should be empty: %s", banner)
 	}
 
-	req = httptest.NewRequest(http.MethodPost, "/api/clear-faults", strings.NewReader("confirm=yes"))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err = srv.app.Test(req, -1)
-	if err != nil {
-		t.Fatalf("POST clear-faults: %v", err)
-	}
-	if resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusMethodNotAllowed {
-		t.Fatalf("clear-faults should be gone, status=%d", resp.StatusCode)
-	}
-
-	req = httptest.NewRequest(http.MethodGet, "/partials/pack-detail", nil)
-	resp, err = srv.app.Test(req, -1)
-	if err != nil {
-		t.Fatalf("GET pack-detail: %v", err)
-	}
-	body, _ = io.ReadAll(resp.Body)
-	if strings.Contains(string(body), "BMS 12V") {
+	if strings.Contains(renderHTML(t, PackDetail(snap)), "BMS 12V") {
 		t.Fatal("pack detail should leave BMS 12V on the BMS panel")
 	}
 
 	vsLow := &state.VehicleState{}
 	vsLow.Demo()
 	vsLow.UpdateOrion(func(o *state.OrionState) { o.SupplyV = 11.0 })
-	lowSrv := New(vsLow)
-	req = httptest.NewRequest(http.MethodGet, "/partials/topbar", nil)
-	resp, err = lowSrv.app.Test(req, -1)
-	if err != nil {
-		t.Fatalf("GET topbar: %v", err)
+	topbar := renderHTML(t, TopbarStatus(vsLow.Snapshot()))
+	if strings.Contains(topbar, "12V") {
+		t.Fatalf("top bar should not duplicate BMS 12V: %s", topbar)
 	}
-	body, _ = io.ReadAll(resp.Body)
-	if strings.Contains(string(body), "12V") {
-		t.Fatalf("top bar should not duplicate BMS 12V: %s", body)
-	}
-	if !strings.Contains(string(body), ">TSM2500<") || strings.Contains(string(body), ">CHG<") {
-		t.Fatalf("top bar charger LED should be labeled TSM2500: %s", body)
+	if !strings.Contains(topbar, ">TSM2500<") || strings.Contains(topbar, ">CHG<") {
+		t.Fatalf("top bar charger LED should be labeled TSM2500: %s", topbar)
 	}
 	if !strings.Contains(html, `id="charge-panel"`) || !strings.Contains(html, `id="pack-panel"`) {
 		t.Fatal("missing fixed J1772 or pack health panel")
@@ -266,35 +228,17 @@ func TestSPAPagesAndPartials(t *testing.T) {
 	if !strings.Contains(html, "PACK AH") || !strings.Contains(html, "j1772-svg") {
 		t.Fatal("J1772 diagram and pack health details should stay visible")
 	}
-
-	req = httptest.NewRequest(http.MethodPost, "/api/pack-open", strings.NewReader("open=1"))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err = srv.app.Test(req, -1)
-	if err != nil {
-		t.Fatalf("POST /api/pack-open: %v", err)
-	}
-	if resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusMethodNotAllowed {
-		t.Fatalf("pack-open should be gone, status=%d", resp.StatusCode)
-	}
 }
 
 func TestFaultBannerShowsInterlockDTC(t *testing.T) {
 	vs := &state.VehicleState{}
 	vs.Demo()
 	vs.UpdateOrion(func(o *state.OrionState) {
-		o.RelayState |= 1 << 3
-		o.DTCs = []string{"P0ACA"}
-		o.FaultCount = 1
+		o.RelayState |= state.RelayMIL
+		o.DTCs = []string{"P0ACA · Charge Interlock Fault"}
 		o.FaultsSeenAt = time.Now()
 	})
-	srv := New(vs)
-	req := httptest.NewRequest(http.MethodGet, "/partials/fault-banner", nil)
-	resp, err := srv.app.Test(req, -1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, _ := io.ReadAll(resp.Body)
-	html := string(body)
+	html := renderHTML(t, FaultBanner(vs.Snapshot()))
 	if !strings.Contains(html, "P0ACA · Charge Interlock Fault") {
 		t.Fatalf("missing official interlock DTC text: %s", html)
 	}
@@ -305,17 +249,18 @@ func TestFaultBannerShowsInterlockDTC(t *testing.T) {
 		t.Fatal("fault banner should stay read-only")
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "/", nil)
-	resp, err = srv.app.Test(req, -1)
+	srv := New(vs)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	resp, err := srv.app.Test(req, -1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, _ = io.ReadAll(resp.Body)
+	body, _ := io.ReadAll(resp.Body)
 	page := string(body)
 	if !strings.Contains(page, `class="fault-banner tone-fault"`) {
 		t.Fatal("faulted dash should render the navbar fault banner")
 	}
-	if !strings.Contains(page, "body:has(.fault-banner.tone-fault)::after") {
+	if !strings.Contains(page, `class="has-fault"`) || !strings.Contains(page, "body.has-fault::after") {
 		t.Fatal("faulted dash should tint the page edges red")
 	}
 }
@@ -329,14 +274,8 @@ func TestRelaysDetailKeyOffChargeContactors(t *testing.T) {
 		o.SeenAt = time.Now()
 		o.PackSeenAt = time.Now()
 	})
-	srv := New(vs)
-	req := httptest.NewRequest(http.MethodGet, "/partials/relays-detail", nil)
-	resp, err := srv.app.Test(req, -1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, _ := io.ReadAll(resp.Body)
-	html := string(body)
+	snap := vs.Snapshot()
+	html := renderHTML(t, RelaysDetail(snap))
 	for _, want := range []string{
 		`class="rpill on">Discharge Enable<`,
 		`class="rpill on">Charge Enable<`,
@@ -351,13 +290,7 @@ func TestRelaysDetailKeyOffChargeContactors(t *testing.T) {
 		}
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "/partials/bms-detail", nil)
-	resp, err = srv.app.Test(req, -1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, _ = io.ReadAll(resp.Body)
-	bms := string(body)
+	bms := renderHTML(t, BMSDetail(snap))
 	for _, want := range []string{
 		`class="rpill on">Always-On Power<`,
 		`class="rpill">Ready Power<`,
@@ -370,16 +303,7 @@ func TestRelaysDetailKeyOffChargeContactors(t *testing.T) {
 }
 
 func TestSOCBatterySVGScaleAndBolt(t *testing.T) {
-	render := func(pct float64, charging, stale bool) string {
-		t.Helper()
-		var b strings.Builder
-		if err := SOCBatterySVG(pct, charging, stale).Render(&b); err != nil {
-			t.Fatal(err)
-		}
-		return b.String()
-	}
-
-	lowCharge := render(6, true, false)
+	lowCharge := renderHTML(t, SOCBatterySVG(6, true, false))
 	if !strings.Contains(lowCharge, `fill="var(--fault)"`) {
 		t.Fatalf("6%% charging should keep low-SOC red: %s", lowCharge)
 	}
@@ -387,7 +311,7 @@ func TestSOCBatterySVGScaleAndBolt(t *testing.T) {
 		t.Fatal("charging should keep the lightning bolt")
 	}
 
-	lowIdle := render(6, false, false)
+	lowIdle := renderHTML(t, SOCBatterySVG(6, false, false))
 	if !strings.Contains(lowIdle, `fill="var(--fault)"`) {
 		t.Fatalf("6%% idle should be red: %s", lowIdle)
 	}
@@ -395,12 +319,12 @@ func TestSOCBatterySVGScaleAndBolt(t *testing.T) {
 		t.Fatal("idle battery should not show the charging bolt")
 	}
 
-	mid := render(15, true, false)
+	mid := renderHTML(t, SOCBatterySVG(15, true, false))
 	if !strings.Contains(mid, `fill="var(--warn)"`) {
 		t.Fatalf("15%% charging should stay amber: %s", mid)
 	}
 
-	ok := render(72, true, false)
+	ok := renderHTML(t, SOCBatterySVG(72, true, false))
 	if !strings.Contains(ok, `fill="var(--accent)"`) {
 		t.Fatalf("72%% charging should stay green: %s", ok)
 	}
@@ -414,13 +338,10 @@ func TestPowerRailChargeScaleUsesLowCCL(t *testing.T) {
 			PackV: 24, PackA: packA, CCL: ccl, DCL: 400,
 			SeenAt: now, PackSeenAt: now,
 		}}
-		var b strings.Builder
-		if err := PowerRail(s).Render(&b); err != nil {
-			t.Fatal(err)
-		}
-		m := regexp.MustCompile(`y="300.0" width="12" height="([0-9.]+)"[^>]*fill="var\(--pwr-chg\)"`).FindStringSubmatch(b.String())
+		html := renderHTML(t, PowerRail(s))
+		m := regexp.MustCompile(`y="300.0" width="12" height="([0-9.]+)"[^>]*fill="var\(--pwr-chg\)"`).FindStringSubmatch(html)
 		if m == nil {
-			t.Fatalf("missing charge bar: %s", b.String())
+			t.Fatalf("missing charge bar: %s", html)
 		}
 		h, err := strconv.ParseFloat(m[1], 64)
 		if err != nil {
@@ -447,26 +368,12 @@ func TestPowerRailChargeScaleUsesLowCCL(t *testing.T) {
 func TestMotorSummaryOmitsTempsWhenX1Offline(t *testing.T) {
 	online := &state.VehicleState{}
 	online.Demo()
-	onlineSrv := New(online)
-	req := httptest.NewRequest(http.MethodGet, "/partials/motor-sum", nil)
-	resp, err := onlineSrv.app.Test(req, -1)
-	if err != nil {
-		t.Fatalf("GET motor-sum online: %v", err)
-	}
-	body, _ := io.ReadAll(resp.Body)
-	if !strings.Contains(string(body), "Inv 48°C · Mot 42°C") {
-		t.Fatalf("online motor summary should show temps: %s", body)
+	if html := renderHTML(t, MotorSummary(online.Snapshot())); !strings.Contains(html, "Inv 48°C · Mot 42°C") {
+		t.Fatalf("online motor summary should show temps: %s", html)
 	}
 
 	offline := &state.VehicleState{}
-	offlineSrv := New(offline)
-	req = httptest.NewRequest(http.MethodGet, "/partials/motor-sum", nil)
-	resp, err = offlineSrv.app.Test(req, -1)
-	if err != nil {
-		t.Fatalf("GET motor-sum offline: %v", err)
-	}
-	body, _ = io.ReadAll(resp.Body)
-	html := string(body)
+	html := renderHTML(t, MotorSummary(offline.Snapshot()))
 	if !strings.Contains(html, "OFFLINE") {
 		t.Fatalf("offline motor summary missing OFFLINE badge: %s", html)
 	}
@@ -477,20 +384,8 @@ func TestMotorSummaryOmitsTempsWhenX1Offline(t *testing.T) {
 
 func TestGPSDotFollowsReceiverOutput(t *testing.T) {
 	vs := &state.VehicleState{}
-	srv := New(vs)
-	get := func(path string) string {
-		t.Helper()
-		req := httptest.NewRequest(http.MethodGet, path, nil)
-		resp, err := srv.app.Test(req, -1)
-		if err != nil {
-			t.Fatalf("GET %s: %v", path, err)
-		}
-		body, _ := io.ReadAll(resp.Body)
-		return string(body)
-	}
 
-	html := get("/partials/topbar")
-	if !strings.Contains(html, `class="dot idle"></span>GPS`) {
+	if html := renderHTML(t, TopbarStatus(vs.Snapshot())); !strings.Contains(html, `class="dot idle"></span>GPS`) {
 		t.Fatalf("GPS dot should be off with no receiver: %s", html)
 	}
 
@@ -500,12 +395,10 @@ func TestGPSDotFollowsReceiverOutput(t *testing.T) {
 		g.Satellites = 2
 		g.SeenAt = time.Now()
 	})
-	html = get("/partials/topbar")
-	if !strings.Contains(html, `class="dot ok"></span>GPS`) {
+	if html := renderHTML(t, TopbarStatus(vs.Snapshot())); !strings.Contains(html, `class="dot ok"></span>GPS`) {
 		t.Fatalf("GPS dot should be on while the receiver is reporting: %s", html)
 	}
-	html = get("/partials/drive")
-	if !strings.Contains(html, "GPS NO FIX") {
+	if html := renderHTML(t, DriveCluster(vs.Snapshot())); !strings.Contains(html, "GPS NO FIX") {
 		t.Fatalf("speed panel should show GPS status when there is no fix: %s", html)
 	}
 
@@ -513,8 +406,7 @@ func TestGPSDotFollowsReceiverOutput(t *testing.T) {
 		g.FixMode = 3
 		g.SeenAt = time.Now()
 	})
-	html = get("/partials/drive")
-	if strings.Contains(html, "GPS") {
+	if html := renderHTML(t, DriveCluster(vs.Snapshot())); strings.Contains(html, "GPS") {
 		t.Fatalf("speed panel should hide GPS status when GPS speed is working: %s", html)
 	}
 }
